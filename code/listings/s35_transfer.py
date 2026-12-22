@@ -41,3 +41,6 @@ with torch.no_grad():
 near = (q @ E.T).argmax(dim=1).numpy()                   # most similar training image, by cosine
 hit = ytr[near] == yva
 print(f"nearest neighbor shares the digit: {hit[yva < 7].mean():.3f} for 0-6, {hit[yva >= 7].mean():.3f} for the never-trained 7-9")
+raw = Xva / np.linalg.norm(Xva, axis=1, keepdims=True) @ (Xtr / np.linalg.norm(Xtr, axis=1, keepdims=True)).T
+hit = ytr[raw.argmax(axis=1)] == yva
+print(f"the same test on raw pixels:       {hit[yva < 7].mean():.3f} for 0-6, {hit[yva >= 7].mean():.3f} for 7-9")

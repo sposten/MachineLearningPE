@@ -1,4 +1,4 @@
 [
  " 2 examples per class: reuse the body 0.830   from scratch 0.829\n 5 examples per class: reuse the body 0.908   from scratch 0.904\n20 examples per class: reuse the body 0.978   from scratch 0.983",
- "nearest neighbor shares the digit: 0.986 for 0-6, 0.978 for the never-trained 7-9"
+ "nearest neighbor shares the digit: 0.986 for 0-6, 0.978 for the never-trained 7-9\nthe same test on raw pixels:       0.981 for 0-6, 0.966 for 7-9"
 ]

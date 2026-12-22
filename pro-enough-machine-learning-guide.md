@@ -1737,7 +1737,7 @@ Three findings. Failures are rare: 4.5% of pump-months, about 11 a month. Submer
 
 #### Decide the Splits Now
 
-The model will predict the future, so the splits go by date. The label for May isn't known until the end of June, so there's a gap month between piles.
+The model will predict the future, so the splits go by date. June's label is decided by what happens in July, which is already validation territory, so a gap month sits between the piles.
 
 ```python
 train = df[df.month <= "2024-05"]        # labels for May are only known at the end of June
@@ -2690,13 +2690,17 @@ with torch.no_grad():
 near = (q @ E.T).argmax(dim=1).numpy()                   # most similar training image, by cosine
 hit = ytr[near] == yva
 print(f"nearest neighbor shares the digit: {hit[yva < 7].mean():.3f} for 0-6, {hit[yva >= 7].mean():.3f} for the never-trained 7-9")
+raw = Xva / np.linalg.norm(Xva, axis=1, keepdims=True) @ (Xtr / np.linalg.norm(Xtr, axis=1, keepdims=True)).T
+hit = ytr[raw.argmax(axis=1)] == yva
+print(f"the same test on raw pixels:       {hit[yva < 7].mean():.3f} for 0-6, {hit[yva >= 7].mean():.3f} for 7-9")
 ```
 
 ```text
 nearest neighbor shares the digit: 0.986 for 0-6, 0.978 for the never-trained 7-9
+the same test on raw pixels:       0.981 for 0-6, 0.966 for 7-9
 ```
 
-For digits it never saw in training, the nearest neighbor is the same digit 97.8% of the time. The network was never told that 8s exist, yet it puts 8s next to each other. (These digits are easy enough that raw pixels also do well at this, as k-NN showed.)
+For digits it never saw in training, the nearest neighbor is the same digit 97.8% of the time. The network was never told that 8s exist, yet it puts 8s next to each other. (A fair comparison: raw pixels manage 96.6% on the same test, because these digits are easy. The learned coordinates are better, but the gap is small.)
 
 Embeddings are the quiet workhorse of modern AI. Search by meaning, "more like this," duplicate detection and the retrieval step that feeds documents to a chatbot are all the same recipe: turn everything into vectors with a good pretrained model, then find the nearest ones. It's k-NN from Section 13 with better coordinates. Similarity is usually measured with **cosine similarity**, the angle between vectors.
 
@@ -3127,3 +3131,539 @@ And if it's honestly built, honestly tested, and still not good enough? Then you
 You started this guide able to fit a model in three lines. Now you know what those three lines leave out: the question, the baseline, the leak, the cost, the calibration, and the Monday after launch. That's Pro Enough. Go predict something useful.
 
 > **Try It Yourself (10 mins):** Choose a prediction you'd like to make from data you're allowed to use. Write one page: the decision, the row and label, what's known at prediction time, the cost of each mistake, the baseline, the split and the metric. Don't write any code. If you can finish that page, you're ahead of a good share of the projects out there.
+
+## Appendix A: The "Pro Enough" Machine Learning Cheat Sheet
+
+### Which Model First?
+
+```mermaid
+flowchart TD
+    A{"Can you write<br/>the rule?"} -- "yes" --> R["Write the rule"]
+    A -- "no" --> L{"Got labels?"}
+    L -- "no" --> U["Clustering, PCA,<br/>anomaly checks"]
+    L -- "yes" --> T{"Table, or images,<br/>sound, text?"}
+    T -- "images, sound, text" --> P["Pretrained network,<br/>then a small head"]
+    T -- "table" --> B["Dummy, sorted column,<br/>then linear or logistic"]
+    B --> G["Gradient boosting,<br/>if it clearly wins"]
+```
+
+*Figure 15. A starting point, not a law.*
+
+### The Order of Work
+
+| Step | Ask | Done? |
+| :--- | :--- | :--- |
+| 1. Frame | What decision, one row, one label, known when, cost of mistakes? | |
+| 2. Metric | Chosen before any results? | |
+| 3. Split | By time or group, if real use needs it? Test set locked away? | |
+| 4. Baseline | Dummy, current practice, one sorted column? | |
+| 5. Leakage | Would each column have held this value on that morning? | |
+| 6. Model | Simple first, everything in a pipeline? | |
+| 7. Validate | Mean and spread; results by group? | |
+| 8. Calibrate | Does 20% mean 20%? Threshold from costs? | |
+| 9. Test | Once? | |
+| 10. Ship | Model card, input guard, monitoring, way back? | |
+
+### scikit-learn Phrasebook
+
+| I want to… | Code |
+| :--- | :--- |
+| Split at random, same class mix | `train_test_split(X, y, stratify=y, random_state=0)` |
+| Split by group | `GroupKFold(5)` with `groups=` |
+| Split by time | `TimeSeriesSplit(5, gap=1)` |
+| Set the floor | `DummyClassifier()`, `DummyRegressor()` |
+| Fill gaps and flag them | `SimpleImputer(strategy="median", add_indicator=True)` |
+| Encode categories | `OneHotEncoder(handle_unknown="ignore")` |
+| Treat columns differently | `ColumnTransformer([...])` |
+| Chain steps | `make_pipeline(prep, model)` |
+| Yes/no, first try | `LogisticRegression(alpha=1.0)` (1.10 and later) |
+| Tables, strong | `HistGradientBoostingClassifier()` |
+| Cross-validate | `cross_val_score(pipe, X, y, cv=5, scoring="neg_log_loss")` |
+| Tune | `RandomizedSearchCV(pipe, space, n_iter=25)` |
+| Fix probabilities | `CalibratedClassifierCV(model, method="isotonic")` |
+| See what matters | `permutation_importance(model, X_val, y_val)` |
+
+### Metrics
+
+| Metric | Formula | Use when |
+| :--- | :--- | :--- |
+| Accuracy | $(TP+TN)/n$ | Classes are balanced and mistakes cost the same |
+| Precision | $TP/(TP+FP)$ | False alarms hurt |
+| Recall | $TP/(TP+FN)$ | Misses hurt |
+| F1 | $2PR/(P+R)$ | You must have one number and accept its assumption |
+| ROC AUC | Chance a positive outranks a negative | Comparing ranking quality |
+| Average precision | Area under precision-recall | Rare events; compare with the base rate |
+| Log loss | Mean of $-\log p(\text{truth})$ | You use the probabilities |
+| Brier score | Mean of $(p-y)^2$ | Same, gentler on extremes |
+| MAE | Mean of $\lvert\text{error}\rvert$ | Plain-English size of a miss |
+| RMSE | $\sqrt{\text{mean of error}^2}$ | Big misses are extra bad |
+| Break-even threshold | $C_{FA}/(C_{FA}+C_M)$ | Turning probabilities into actions |
+
+### Formulas
+
+| What | Formula |
+| :--- | :--- |
+| Slope, one feature | $w = \sum(x-\bar x)(y-\bar y)\,/\,\sum(x-\bar x)^2$ |
+| Gradient step | $w \leftarrow w - \eta\,\partial L/\partial w$ |
+| Sigmoid | $\sigma(z) = 1/(1+e^{-z})$ |
+| Softmax | $p_i = e^{s_i}/\sum_j e^{s_j}$ |
+| Gradient for linear, logistic, softmax | (prediction − truth) × input |
+| Ridge / lasso penalty | $\alpha\sum w^2$ / $\alpha\sum\lvert w\rvert$ |
+| Gini impurity, two classes | $2p(1-p)$ |
+| Attention | $\text{softmax}(QK^T/\sqrt{d})\,V$ |
+
+### Numbers Worth Remembering
+
+| Number | Meaning |
+| :--- | :--- |
+| 0.5 | AUC of a coin flip |
+| Base rate | Average precision of random guessing |
+| $\ln(\text{classes})$ | Loss of a network that has learned nothing (2.303 for ten) |
+| 5 or 10 | Usual number of folds |
+| 0.1 / 0.25 | PSI rules of thumb: stable below, investigate above |
+| 1e-3 | A reasonable first learning rate for AdamW |
+
+### Greek Letters Used Here
+
+$\alpha$ (alpha) regularization strength · $\eta$ (eta) learning rate · $\sigma$ (sigma) sigmoid · $\gamma$ (gamma) discount on future rewards
+
+## Appendix B: The "Pro Enough" Glossary
+
+### A
+
+- **A/B test:** A randomized comparison of two versions with real users.
+- **Ablation:** Removing one piece of a method to see how much it mattered.
+- **Accuracy:** The share of predictions that are right. Misleading when one class is rare.
+- **Activation function:** The bend between network layers, such as ReLU.
+- **AdamW:** A popular optimizer that adapts step sizes and applies weight decay.
+- **Adjusted Rand index:** Agreement between two groupings; 1 is perfect, about 0 is random.
+- **Agent:** In reinforcement learning, the thing that acts.
+- **AI (Artificial Intelligence):** The broad effort to make machines do things that seem to need intelligence.
+- **AI Act:** The European Union's risk-based AI law.
+- **AlexNet:** The network whose 2012 ImageNet win set off the deep learning boom.
+- **Alpha:** The strength of regularization in scikit-learn's linear models.
+- **Anomaly detection:** Finding unusual examples, usually without labels.
+- **ARIMA:** A classic family of time series forecasting models.
+- **arXiv:** A free site for research papers, mostly before peer review.
+- **Attention:** A weighted average in which learned similarity decides the weights.
+- **AUC (Area Under the Curve):** Usually ROC AUC: the chance that a random positive outranks a random negative.
+- **Augmentation:** Making altered copies of training examples that keep the label true.
+- **Autograd:** PyTorch's automatic gradient calculator.
+- **Average precision:** The area under the precision-recall curve.
+
+### B
+
+- **Backpropagation:** The chain rule applied backward through a network to get every gradient.
+- **Bagging:** Training models on random resamples and averaging them.
+- **Base rate:** How often something happens overall.
+- **Baseline:** The simple method your model must beat.
+- **Batch scoring:** Making many predictions at once, on a schedule.
+- **Bias (error):** Being wrong in a consistent direction; also the underfitting half of bias-variance.
+- **Bias (parameter):** Another word for intercept.
+- **Binary cross-entropy:** Log loss for two classes.
+- **Boosting:** Building models in sequence, each correcting the last.
+- **Bootstrap:** Resampling with replacement to estimate uncertainty.
+- **Brier score:** The mean squared error of predicted probabilities.
+
+### C
+
+- **`C`:** The old scikit-learn setting for inverse regularization strength; `alpha = 1/C` replaces it.
+- **Calibration:** Agreement between predicted probabilities and how often things happen.
+- **CatBoost:** A gradient boosting library that's strong with categories.
+- **Class imbalance:** One class being much rarer than another.
+- **Classification:** Predicting a category.
+- **Clustering:** Grouping similar items without labels.
+- **CNN (Convolutional Neural Network):** A network that slides small learned filters over its input.
+- **Coefficient:** A weight in a linear model.
+- **Cold start:** Having no history for a new user or item.
+- **Concept drift:** The relationship between inputs and outcomes changing.
+- **Confusion matrix:** The table of right and wrong predictions by class.
+- **Contamination:** Test examples having been in the training data.
+- **Convolution:** Sliding a small grid of weights over an input, multiplying and adding.
+- **Cosine similarity:** Similarity of two vectors by the angle between them.
+- **Cross-entropy:** The average of −log(probability given to the truth).
+- **Cross-validation (CV):** Rotating which part of the data is held out.
+- **Curse of dimensionality:** Distances losing meaning when there are many features.
+
+### D
+
+- **Data drift:** The inputs changing over time.
+- **DBSCAN:** A clustering method that follows dense regions.
+- **Decision tree:** A flowchart of learned yes/no questions.
+- **Deep learning:** Machine learning with many-layered networks.
+- **Differential privacy:** Adding controlled noise so no one individual can be singled out.
+- **Dimension reduction:** Squeezing many columns into few.
+- **Dropout:** Randomly silencing neurons during training.
+- **Dummy model:** A model that ignores the inputs; a floor for comparison.
+
+### E
+
+- **Early stopping:** Ending training when validation stops improving.
+- **Elastic net:** A mix of ridge and lasso penalties.
+- **Embedding:** A vector that places similar things near each other.
+- **Epoch:** One pass through the training data.
+- **Experiment tracker:** Software that records runs, settings and scores.
+- **Exploration and exploitation:** Trying new actions versus using what works.
+- **Exponential smoothing:** Forecasting with averages that favor recent data.
+
+### F
+
+- **F1:** The harmonic mean of precision and recall.
+- **False negative:** A miss.
+- **False positive:** A false alarm. The **false positive rate** is false alarms over all real negatives.
+- **Feature:** An input column.
+- **Feature engineering:** Building useful columns from raw data.
+- **Federated learning:** Training where the data lives and sharing only updates.
+- **Feedback loop:** A model changing the data it will later learn from.
+- **Fine-tuning:** Continuing to train a pretrained model on your data.
+- **Fold:** One of the parts in cross-validation.
+
+### G
+
+- **GDPR (General Data Protection Regulation):** The EU's main privacy law.
+- **Generalization:** Doing well on examples never seen before.
+- **Gini impurity:** How mixed a group is; 0 is pure.
+- **GPU (Graphics Processing Unit):** A chip good at the parallel math networks need.
+- **Gradient:** The list of slopes of the loss, one per parameter.
+- **Gradient boosting:** Boosting in which each new tree follows the downhill direction of the loss.
+- **Gradient check:** Comparing a gradient formula with tiny numeric nudges.
+- **Gradient descent:** Repeatedly stepping downhill on the loss.
+- **Grid search:** Trying every combination of settings.
+
+### H
+
+- **HDBSCAN:** A relative of DBSCAN that copes with varying density.
+- **Head:** The last layer or layers, specific to a task.
+- **Hierarchical clustering:** Merging items step by step into a tree of groups.
+- **Hugging Face:** A popular site for open models and datasets.
+- **Hyperparameter:** A setting chosen before training.
+
+### I
+
+- **ImageNet:** A large labeled image collection used in a famous contest.
+- **Inertia:** Total squared distance from points to their k-means centers.
+- **Inference:** Using a trained model on new data.
+- **Intercept:** The constant added in a linear model.
+- **Isolation forest:** An anomaly detector based on how quickly random cuts isolate a point.
+- **Isotonic:** A calibration method that fits a rising staircase.
+
+### J
+
+- **joblib:** A Python tool often used to save scikit-learn models; pickle-based, so load only trusted files.
+- **Jupyter:** Software for interactive notebooks.
+
+### K
+
+- **k-means:** Clustering by moving centers to the middle of their members.
+- **k-nearest neighbors (k-NN):** Predicting by a vote of the most similar examples.
+- **Kernel:** In CNNs, the small sliding grid of weights; in SVMs, a similarity function.
+- **Kernel trick:** Working as if in a higher-dimensional space without going there.
+
+### L
+
+- **L1 and L2:** Penalties on absolute and squared weights.
+- **Label:** The known answer for an example.
+- **Lasso:** Linear regression with an L1 penalty; it can drop features.
+- **Layer:** A set of neurons working side by side.
+- **Leaf:** An end point of a decision tree.
+- **Leakage:** Information in training or testing that wouldn't exist at prediction time.
+- **Learning rate:** The step size of gradient descent.
+- **Least squares:** Choosing the line with the smallest total squared error.
+- **LightGBM:** A fast gradient boosting library.
+- **Linear regression:** Predicting a number as a weighted sum.
+- **LLM (Large Language Model):** A big network trained to predict text.
+- **Log loss:** The penalty −log(probability given to what happened).
+- **Log-odds (logit):** The log of p/(1−p); the score inside logistic regression.
+- **Logistic regression:** A linear model for yes/no probabilities.
+- **Loss:** A number for how wrong the model is.
+
+### M
+
+- **Machine learning (ML):** Finding rules from examples.
+- **Macro and micro average:** Averaging a metric over classes, or over rows.
+- **MAE (Mean Absolute Error):** The average size of a miss.
+- **MAPE (Mean Absolute Percentage Error):** The average miss as a percentage.
+- **Margin:** The empty street an SVM tries to widen.
+- **matplotlib:** Python's standard plotting library.
+- **Matrix factorization:** Explaining a grid with short lists of numbers for its rows and columns.
+- **Mini-batch:** The small set of rows used for one step.
+- **MLflow:** An open-source experiment tracker.
+- **Model:** A function with learned numbers inside.
+- **Model card:** A one-page description of a model, its limits and its tests.
+- **MSE (Mean Squared Error):** The average squared miss.
+
+### N
+
+- **Naive Bayes:** A classifier that treats features as independent given the class.
+- **NaN (Not a Number):** The value computers use for missing or impossible results.
+- **Neuron:** A weighted sum pushed through an activation.
+- **Neural network:** Layers of neurons.
+- **NumPy:** Python's array library.
+
+### O
+
+- **Odds:** p/(1−p). An **odds ratio** is how much they multiply.
+- **One-hot encoding:** One yes/no column per category.
+- **Online serving:** Answering prediction requests as they arrive.
+- **ONNX:** An open file format for running models without the training library.
+- **Optimizer:** The rule that turns gradients into updates.
+- **Optuna:** A library for hyperparameter search.
+- **Out-of-bag score:** A forest's free estimate from the rows each tree skipped.
+- **Outlier:** A point far from the rest.
+- **Overfitting:** Memorizing noise.
+
+### P
+
+- **pandas:** Python's table library.
+- **Parameter:** A number the model learns.
+- **Partial dependence:** The average prediction as one input is swept.
+- **PCA (Principal Component Analysis):** Finding the directions of greatest variation.
+- **Perceptron:** A 1958 ancestor of neural networks.
+- **Permutation importance:** The loss in score when a column is shuffled.
+- **Perplexity:** t-SNE's main dial, roughly the number of neighbors considered.
+- **pickle:** Python's object-saving format; opening an untrusted one can run code.
+- **Pipeline:** Preprocessing and model bundled as one object.
+- **Platt scaling (sigmoid):** Calibrating with a fitted S-curve.
+- **Pooling:** Shrinking an image inside a CNN.
+- **Precision:** Of the alarms, the share that were right. **Precision at k** looks only at the top k.
+- **Precision-recall curve:** Precision against recall over all thresholds.
+- **Proxy:** Something measured in place of what you care about.
+- **PSI (Population Stability Index):** A measure of how much a column's shape has changed.
+- **PyTorch:** A leading library for neural networks.
+
+### Q
+
+- **Q-learning:** Learning a table of long-run values for actions.
+- **Quantile regression:** Predicting a chosen percentile.
+- **Query, key, value:** The three vectors in attention: what I want, what I have, what I give.
+
+### R
+
+- **$R^2$:** The share of variation explained, compared with guessing the mean.
+- **Random forest:** Many randomized trees, averaged.
+- **Random search:** Trying random combinations of settings.
+- **Range check:** Refusing values outside sensible limits.
+- **RBF kernel:** An SVM similarity based on closeness.
+- **Recall:** Of the real positives, the share caught. Also called sensitivity.
+- **Regression:** Predicting a number.
+- **Regularization:** A penalty that discourages complexity.
+- **Regulation B:** The US rule implementing the Equal Credit Opportunity Act.
+- **Reinforcement learning (RL):** Learning from rewards.
+- **Reliability diagram:** Predicted probability against observed frequency.
+- **ReLU (Rectified Linear Unit):** Keep positives, zero out negatives.
+- **Residual:** Truth minus prediction.
+- **Reward:** The score an agent receives. **Reward hacking** is exploiting a loophole in it.
+- **Ridge:** Linear regression with an L2 penalty.
+- **RMSE (Root Mean Squared Error):** The square root of MSE, in the target's units.
+- **ROC curve:** Recall against the false positive rate over all thresholds.
+
+### S
+
+- **safetensors:** A file format for network weights that can't run code.
+- **scikit-learn:** Python's standard library for classic ML.
+- **Seed:** The starting number that makes random choices repeatable.
+- **Self-supervised learning:** Making labels out of the data itself.
+- **Shadow mode:** Running a new model silently beside the current one.
+- **SHAP:** A method that shares a prediction out among its inputs.
+- **Sigmoid:** The S-curve that turns any number into 0 to 1.
+- **Silhouette score:** How well points sit in their own cluster.
+- **skops:** A safer way to save scikit-learn models.
+- **SMOTE:** A method that invents synthetic minority examples.
+- **Softmax:** Turning scores into probabilities that add up to 1.
+- **Specificity:** Of the real negatives, the share left alone.
+- **Standardize:** Subtract the mean and divide by the standard deviation.
+- **State:** What an agent can observe about its situation.
+- **Stochastic gradient descent (SGD):** Gradient descent on small random batches.
+- **Stratified:** Keeping class proportions equal across splits.
+- **Supervised learning:** Learning from labeled examples.
+- **Support vector:** A point that defines an SVM's margin.
+- **SVD (Singular Value Decomposition):** The matrix factoring behind PCA.
+- **SVM (Support Vector Machine):** A classifier that seeks the widest margin.
+
+### T
+
+- **t-SNE:** A neighbor-preserving map for looking at high-dimensional data.
+- **TabPFN:** A pretrained network for small tables; check the license.
+- **Target:** The thing being predicted.
+- **Target encoding:** Replacing a category with its average outcome, carefully.
+- **Test set:** Data opened once, for the final score.
+- **Threshold:** The cutoff that turns a score into a decision.
+- **timm:** A library of pretrained image models.
+- **torchvision:** PyTorch's image library.
+- **Training:** Adjusting parameters to fit examples.
+- **Training-serving skew:** Features computed differently in training and in use.
+- **Transfer learning:** Starting from a model trained on something else.
+- **Transformer:** A network built from attention and small dense layers.
+- **True positive, true negative:** The two ways of being right.
+
+### U
+
+- **UMAP:** A neighbor-preserving map, similar in use to t-SNE.
+- **Underfitting:** Being too simple to catch the pattern.
+- **Universal approximation:** The fact that wide networks can represent almost any smooth function.
+- **Unsupervised learning:** Finding structure without labels.
+- **uv:** A fast Python package and project manager.
+
+### V
+
+- **Validation set:** Data used to choose between models.
+- **Variance:** How much a model changes with a different training sample.
+
+### W
+
+- **Walk-forward validation:** Training on the past and testing on what came next, repeatedly.
+- **Weight:** A learned multiplier.
+- **Weight decay:** Shrinking weights a little at every step.
+- **Weight sharing:** Using the same filter everywhere in an image.
+- **Winner's curse:** The best of many tries being partly luck.
+
+### X
+
+- **XGBoost:** A widely used gradient boosting library.
+
+### Z
+
+- **z-score:** Distance from the mean, in standard deviations.
+
+## Appendix C: Where to Learn More
+
+### Books
+
+- ***An Introduction to Statistical Learning, with Applications in Python*** (James, Witten, Hastie, Tibshirani and Taylor, Springer): the friendliest serious textbook. The authors offer the PDF free at statlearning.com. If you read one next, read this.
+- ***The Elements of Statistical Learning*** (Hastie, Tibshirani and Friedman, Springer): its big sibling, with the full math. Also free as a PDF from the authors.
+- ***Hands-On Machine Learning with Scikit-Learn and PyTorch*** (Aurélien Géron, O'Reilly, 2025): long, practical and code-first, from regression to transformers.
+- ***Designing Machine Learning Systems*** (Chip Huyen, O'Reilly): everything around the model.
+- ***Interpretable Machine Learning*** (Christoph Molnar): explanation methods and their traps, readable free online.
+- ***Deep Learning*** (Goodfellow, Bengio and Courville, MIT Press): the classic theory text, free to read online.
+- ***Dive into Deep Learning*** (Zhang, Lipton, Li and Smola): an interactive, free online book with runnable code.
+- ***Fairness and Machine Learning*** (Barocas, Hardt and Narayanan, MIT Press): the careful treatment of Section 39, free online.
+- ***Reinforcement Learning: An Introduction*** (Sutton and Barto, MIT Press): the standard text, free from the authors.
+
+### Courses and Videos
+
+- **StatQuest with Josh Starmer** (YouTube): one idea at a time, cheerfully.
+- **3Blue1Brown** (YouTube): the neural network series is the best picture of backprop there is.
+- **Practical Deep Learning for Coders** (fast.ai): free, and top-down: build first, then understand.
+- **Machine Learning Specialization** (Andrew Ng, on Coursera): the famous gentle start. Check current pricing.
+- **Google's Machine Learning Crash Course:** free, short and hands-on.
+- **Neural Networks: Zero to Hero** (Andrej Karpathy, YouTube): builds backprop and small language models live.
+
+### Official Docs
+
+- **scikit-learn user guide:** among the best documentation in software. Its "Common pitfalls" page is a companion to Section 6.
+- **PyTorch tutorials,** **XGBoost docs** and **LightGBM docs.**
+- **NIST AI Risk Management Framework:** a voluntary, readable structure for thinking about AI risk.
+
+### Papers Worth Your First Hour
+
+- **Kapoor and Narayanan,** "Leakage and the reproducibility crisis in machine-learning-based science" (*Patterns*, 2023).
+- **Mitchell and colleagues,** "Model Cards for Model Reporting" (2019).
+- **Obermeyer and colleagues,** "Dissecting racial bias in an algorithm used to manage the health of populations" (*Science*, 2019).
+- **Caruana and colleagues,** "Intelligible Models for HealthCare" (KDD, 2015).
+- **Grinsztajn, Oyallon and Varoquaux,** "Why do tree-based models still outperform deep learning on typical tabular data?" (NeurIPS, 2022).
+- **Vaswani and colleagues,** "Attention Is All You Need" (2017).
+
+### Practice and Community
+
+- **Kaggle:** datasets, notebooks and competitions. Great for modeling practice. Remember that real life doesn't hand you the metric and the clean split.
+- **UCI Machine Learning Repository** and **OpenML:** datasets with documentation. Check each license.
+- **Cross Validated** (stats.stackexchange.com): careful answers about statistics and ML.
+- **Your own small data.** A question you care about teaches more than a leaderboard.
+
+### In This Series
+
+- *The "Pro Enough" Guide to Building LLMs* is the natural next step.
+- *The "Pro Enough" Guide to Statistics & Probability* for uncertainty, experiments and what coefficients mean.
+- *The "Pro Enough" Guide to Linear Algebra* and *The "Pro Enough" Guide to Calculus* for the math underneath.
+- *The "Pro Enough" Guide to Python* for the language, and *The "Pro Enough" Guide to Git & GitHub* for keeping your work.
+- *The "Pro Enough" Guide to Creating & Managing Databases* for where features come from.
+- *The "Pro Enough" Guide to Spreadsheets* for when the sorted column wins.
+- *The "Pro Enough" Guide to Technical Writing & Presentations* for the page that gets the model used.
+
+## Appendix D: Answers to the Try It Yourself Problems
+
+Open-ended questions get a sample answer. Yours may differ and be just as good.
+
+**1.** (a) Regression. (b) Classification. (c) Clustering, which is unsupervised. (d) Reinforcement learning.
+
+**2.** (a) Rule: it's arithmetic. (b) Experiment: you want cause and effect. (c) Machine learning: hard to write as rules, plenty of examples. (d) Spreadsheet sort, by condition or years since painting.
+
+**3.** Accuracy drops with less training data. Scoring on `X_train` gives 1.0 or very close, because the forest has already seen those answers. It measures memory.
+
+**4.** Sample: the librarian decides who gets a reminder call; one row is one loan; the label is "returned more than 7 days late"; the prediction is made 3 days before the due date with borrowing history up to then; a needless call costs 2 minutes, and a late book annoys the next reader; today everyone gets the same email. Subtly wrong proxy: "a late fee was charged," since staff waive fees for some people.
+
+**5.** (a) Time-based. (b) Grouped by patient. (c) Random, stratified by category.
+
+**6.** (b) leaks: refunds happen after returns. (d) leaks: it's in the future on order day. (e) leaks, more subtly: it includes this order's own result and later ones; compute it from earlier orders only. (a) and (c) are fine, if (c) counts only returns made before this order.
+
+**7.** Constant: the average number of rentals. Persistence: the same as yesterday, or the same weekday last week. One column: temperature. "Never fraud" gets 98% accuracy and 0% recall.
+
+**8.** Means are 2 and 4. Slope $= 5/2 = 2.5$, intercept $= 4 - 5 = -1$. Predictions are 1.5, 4, 6.5, so residuals are 0.5, −1, 0.5. They add up to zero, as they always do with an intercept.
+
+**9.** At zero, every error is $-y$. The slope for $w$ is $2 \times (-124.7)/5 = -49.88$, and for $b$ it's $2 \times (-35)/5 = -14$. So $w = 0.05 \times 49.88 = 2.494$ and $b = 0.7$.
+
+**10.** (a) About 0.047, 0.198 and 0.731. (b) $e^{0.8} \approx 2.23$ times. (c) $3/0.8 = 3.75$ years.
+
+**11.** (a) Overfitting: more regularization or more data. (b) Underfitting, and worse than a rule: look for a bug, then better features. (c) Healthy: check the test set and the costs, and consider stopping.
+
+**12.** (a) 800. (b) 60, plus one final refit. (c) `GroupKFold`, grouped by patient.
+
+**13.** (a) To avoid ties. (b) Income decides nearly everything, because its differences are thousands of times larger. (c) One zero wipes out all the other evidence. Pretend you saw every word once more than you did, which is called add-one or Laplace smoothing.
+
+**14.** Before: $2 \times 0.4 \times 0.6 = 0.48$. After: the group of 6 has $2 \times \frac16 \times \frac56 = 0.278$ and the group of 4 has $2 \times 0.75 \times 0.25 = 0.375$. Weighted: $(6 \times 0.278 + 4 \times 0.375)/10 = 0.317$. A useful question.
+
+**15.** The mean is 30, so residuals are −20, −10, 30. The leaves predict −15 and 30. Adding half gives 22.5, 22.5 and 45. The squared error falls from 1,400 to 387.5.
+
+**16.** (a) Numbers in order, 0 to 3. (b) One-hot. (c) Log, then standardize. (d) Sine and cosine with a 24-hour period. (e) Median fill plus a "was missing" column, after asking why it's blank.
+
+**17.** TP 80, FP 10, FN 20, TN 390. Accuracy 94%, precision 88.9%, recall 80%, F1 84.2%. Users would complain most about the 10 real emails sent to spam.
+
+**18.** (a) Positives are 0.9 and 0.6; negatives are 0.7, 0.4 and 0.2. Correct pairs: 3 + 2 = 5 of 6, so 0.833. (b) $25/425 = 0.059$.
+
+**19.** (a) At 0.3 it's too low: 60% left. At 0.8 it's spot on. (b) $(6 \times 0.49 + 4 \times 0.09 + 8 \times 0.04 + 2 \times 0.64)/20 = 0.245$.
+
+**20.** MAE 16.7, RMSE 19.1, MAPE 8.3%, bias +10 (too high on average). MAPE goes haywire: that one row alone would be 1,000% off.
+
+**21.** (a) $60 \times 5 = 300$. (b) A. The difference is well inside the noise, and 3 features are cheaper to collect, explain and maintain than 60.
+
+**22.** Round 1: groups {1} and {2, 3, 10, 11, 12}, centers 1 and 7.6. Round 2: {1, 2, 3} and {10, 11, 12}, centers 2 and 11. Round 3 changes nothing.
+
+**23.** (a) Nothing reliable. (b) One. (c) After splitting, on the training rows only. A pipeline handles it.
+
+**24.** (a) 500 alerts, 10 real: 2%. (b) Naive: 150, the latest quarter. Seasonal naive: 80, the same quarter last year. Given the growth, both are probably low.
+
+**25.** (a) $1{,}500/8{,}800 = 0.170$. (b) $900/11{,}000 = 0.082$. (c) June's label depends on what happens in July, so training on it would let the model learn from the validation period.
+
+**26.** $69 \times 14{,}000/5 = 193{,}200$. A caught failure averages $2{,}400 + 2{,}800 = 5{,}200$ dollars. So $(25 \times 5{,}200 + 44 \times 14{,}000 + 100 \times 900)/5 = 167{,}200$.
+
+**27.** (a) Unsafe: it's today's status. Compute it from the warranty's start and end dates. (b) Safe. (c) Unsafe: it's filled in only after replacement, so drop it. (d) Safe, if it uses only months that have already ended.
+
+**28.** (a) December's label is decided in January, so training and testing would overlap. (b) A win for boosting on walk-forward log loss that's consistent across folds, or years more data.
+
+**29.** Cost *falls* by \$6,640 a month (163,680 to 157,040), and 14 more failures are caught. Visiting all 240 costs \$216,000 a month in visits alone.
+
+**30.** (a) About 358 visits, so precision is $75/358 = 21\%$, and recall is $75/144 = 52\%$. (b) Sample: "Four of five visits find nothing, and that's by design, because a visit costs \$900 and an emergency costs \$14,000. Even so, the plan saves about \$28,000 a month compared with waiting for failures."
+
+**31.** (a) Sample: refuse anything outside 0.3 to 1.3, after checking with someone who knows the pumps. (b) The visits work, or it was simply a mild year (or failures are being recorded differently). Compare with pumps that were left alone at random.
+
+**32.** (a) $64 \times 32 + 32 + 32 \times 10 + 10 = 2{,}410$. (b) $2 - 3 + 0.5 = -0.5$ becomes 0; $4 - 1 + 0.5 = 3.5$ stays 3.5. (c) Only the second.
+
+**33.** $\ln 10 = 2.303$ is the loss when every class gets 10%. The network has learned nothing yet: check the learning rate, whether labels match rows, and whether `step()` is called.
+
+**34.** (a) $16 \times 9 + 16 = 160$. (b) $64 \times 1{,}024 + 1{,}024 = 66{,}560$. (c) Safe: brightness changes. Not safe: mirror images, since they reverse arrows and text.
+
+**35.** (a) A frozen pretrained network with a small new head, then fine-tuning if there's room to improve. (b) $24/25 = 0.96$, and 0 (they're at right angles).
+
+**36.** (a) 0.665, 0.245, 0.090. (b) About 14.2. (c) Take a plain average.
+
+**37.** (a) $0.5 + 0.1 \times (-0.02 + 0.76 - 0.5) = 0.524$. (b) Hack: drive dangerously, or mark orders delivered early. Better: on-time deliveries, with penalties for unsafe driving and customer-reported problems.
+
+**38.** (a) The log-odds rise by 1.28, so the odds multiply by $e^{1.28} \approx 3.6$. (b) Innocent: local economic conditions. Worrying: it stands in for race or income.
+
+**39.** Samples: members feel watched (say what's used, and offer an opt-out); loyal members resent discounts for quitters (reward loyalty too); it targets people with health problems (exclude health data and check results by group).
+
+**40.** (a) Data drift, then concept drift. (b) Run it in shadow mode, then give it a small slice of traffic with a way back. Checking results by group is a good third.
+
+**41.** Samples: Were scans from one patient on both sides of the split? How rare is the disease, and what would "always healthy" score? What are precision and recall? Was the tree tuned, and does this hold at another hospital?
+
+**42.** Your page is the answer. Check it against the ten steps in Appendix A.
