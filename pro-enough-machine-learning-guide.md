@@ -12,7 +12,7 @@ This guide is the step *before* *The "Pro Enough" Guide to Building LLMs*. If yo
 
 **What you should know first:** basic Python (*The "Pro Enough" Guide to Python* covers it) and high-school algebra. Slopes, averages and a little probability help. When we lean on calculus, linear algebra or statistics, I'll recap in a sentence and point to the sibling guide.
 
-**What was tested:** every Python listing here was run on an Apple silicon Mac in December 2026, and the output shown is what it printed. The pump data is invented, on purpose, so we can check the model against the truth. LightGBM, cloud services and NVIDIA hardware are described but weren't run.
+**What was tested:** every Python listing here was run on an Apple silicon Mac in December 2026, and the output shown is what it printed. The pump data is invented, on purpose, so we can check the model against the truth. LightGBM, CatBoost, Optuna, MLflow, SHAP, ONNX, skops, cloud services and NVIDIA hardware are mentioned but weren't run, and neither were the `uv` setup commands in Section 3.
 
 *Last updated: December 2026. The ideas here age slowly. Library versions, default settings and AI law don't, so double-check those three against the official sources.*
 
