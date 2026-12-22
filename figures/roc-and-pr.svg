@@ -326,8 +326,8 @@ L 242.970248 194.190859
     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #64748b" x="154.861044" y="122.383038" transform="rotate(-0 154.861044 122.383038)">coin flip</text>
    </g>
    <g id="text_15">
-    <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans', sans-serif; fill: #0f172a" transform="translate(131.952651 67.051187)">all three curves</text>
-    <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans', sans-serif; fill: #0f172a" transform="translate(131.952651 76.548258)">overlap</text>
+    <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans', sans-serif; fill: #0f172a" transform="translate(105.51989 82.329447)">all three</text>
+    <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans', sans-serif; fill: #0f172a" transform="translate(105.51989 91.826518)">overlap</text>
    </g>
    <g id="text_16">
     <text style="font-size: 11px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans', sans-serif; text-anchor: middle" x="146.050124" y="20.13" transform="rotate(-0 146.050124 20.13)">ROC</text>

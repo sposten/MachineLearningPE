@@ -1,7 +1,7 @@
 # %%
 import numpy as np, torch
 from torch import nn
-from s33_data import Xtr, Xva, Xte, ytr, yva, yte
+from digits_data import Xtr, Xva, Xte, ytr, yva, yte
 
 T = lambda a: torch.tensor(a, dtype=torch.float32).view(-1, 1, 8, 8)
 def body():

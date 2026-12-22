@@ -1,6 +1,6 @@
 # %%
 import numpy as np
-from s33_data import Xtr, Xva, Xte, ytr, yva, yte
+from digits_data import Xtr, Xva, Xte, ytr, yva, yte
 
 def conv2d(img, kernel):
     k = kernel.shape[0]

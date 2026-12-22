@@ -3,5 +3,5 @@
  "service_hours_qtr      0.144\nmonths_since_service   0.077\nflow_ratio             0.030\nmotor_temp_c           0.008\nvibration_mm_s         0.005",
  "  month  fails_next_30d  service_hours_qtr  service_hours_trailing90\n2023-03               0                1.2                       1.2\n2023-04               1               27.0                       0.5\n2023-05               0               27.0                      27.2\n2023-06               0               27.0                      27.0\n2023-07               0                0.5                      27.1",
  "first month of quarter   AUC of service_hours_qtr alone: 0.951\nsecond month             AUC of service_hours_qtr alone: 0.959\nlast month               AUC of service_hours_qtr alone: 0.359",
- "without the leak, same random split: 0.83\nleaky, tested on later months: 0.962\nclean, tested on later months: 0.853\nleaky, scored with live values: 0.851"
+ "without the leak, same random split: 0.83\nleaky, tested on later months: 0.962\nclean, tested on later months: 0.853\nleaky, scored with live values: 0.851, average risk claimed 0.026, really happened 0.058\nfailures it would have flagged (risk over 0.102): 23 of 69"
 ]

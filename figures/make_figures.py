@@ -60,7 +60,7 @@ def overfit():
     fig, q = plt.subplots(figsize=(6.2, 3.1))
     q.plot(D, tr, "-o", color=B); q.plot(D, te, "--s", color=O); q.axhline(.25, color=G, ls=":")
     q.text(12.15, tr[-1], "training", color=B, va="center"); q.text(12.15, te[-1], "new data", color=O, va="center")
-    q.text(1, .2, "noise floor", color=G, va="top"); q.set_xlim(.7, 14); q.set_ylim(0, 1.0)
+    q.text(8.2, .24, "noise floor", color=G, va="top"); q.set_xlim(.7, 14); q.set_ylim(0, 1.0)
     q.set_xlabel("polynomial degree (more flexible to the right)"); q.set_ylabel("RMSE"); q.set_xticks(list(D)); save("train-vs-test")
 
 
@@ -89,7 +89,7 @@ def curves():
         p, r, _ = precision_recall_curve(y, s); keep = r > .02; ax[1].plot(r[keep][::200], p[keep][::200], ls, color=c, lw=1.8)
         i = np.argmin(abs(r - .5)); ax[1].text(.52, p[i] + .04, f"{rate:.1%} positive", color=c, fontsize=10)
     ax[0].plot([0, 1], [0, 1], color=G, lw=.8); ax[0].text(.55, .42, "coin flip", color=G, fontsize=10)
-    ax[0].text(.42, .72, "all three curves\noverlap", fontsize=10, color=INK)
+    ax[0].text(.27, .62, "all three\noverlap", fontsize=10, color=INK)
     ax[0].set(xlabel="false positive rate", ylabel="recall (true positive rate)"); ax[0].set_title("ROC", fontsize=11)
     ax[1].set(xlabel="recall", ylabel="precision", ylim=(0, 1.05)); ax[1].set_title("Precision-recall", fontsize=11); save("roc-and-pr")
 
@@ -147,9 +147,9 @@ def pumps():
     K = np.arange(0, 121, 5); fig, q = plt.subplots(figsize=(6.4, 3.3))
     q.plot(K, [cost(y, top_per_month(v.month, p, k)) / 5e3 for k in K], "-", color=B, lw=2)
     q.plot(K, [cost(y, top_per_month(v.month, v.vibration_mm_s.fillna(0), k)) / 5e3 for k in K], "--", color=O, lw=2)
-    o = p > P_STAR; q.plot(o.sum() / 5, cost(y, o) / 5e3, "*", color=INK, ms=14); q.annotate("model, risk above 0.102", (o.sum() / 5, cost(y, o) / 5e3), (52, 143), arrowprops={"arrowstyle": "-", "color": G}, fontsize=10)
+    o = p > P_STAR; q.plot(o.sum() / 5, cost(y, o) / 5e3, "*", color=INK, ms=14); q.annotate("model, risk above 0.102", (o.sum() / 5, cost(y, o) / 5e3), (48, 141), arrowprops={"arrowstyle": "-", "color": G}, fontsize=10)
     q.text(121, cost(y, top_per_month(v.month, p, 120)) / 5e3, "model's\ntop k", color=B, va="top", fontsize=10); q.text(121, cost(y, top_per_month(v.month, v.vibration_mm_s.fillna(0), 120)) / 5e3, "highest\nvibration", color=O, va="bottom", fontsize=10)
-    q.set(xlabel="pumps visited per month", ylabel="cost per month (thousands of dollars)", xlim=(0, 140)); save("cost-curve")
+    q.set(xlabel="pumps visited per month", ylabel="cost per month (thousands of dollars)", xlim=(0, 140), ylim=(136, 214)); save("cost-curve")
 
 
 def drift():

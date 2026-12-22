@@ -39,4 +39,7 @@ for name, cols, num in [("leaky", first + CAT, first), ("clean", fixed, NUM)]:
     print(f"{name}, tested on later months: {roc_auc_score(new.fails_next_30d, m.predict_proba(new[cols])[:, 1]):.3f}")
 live = new.assign(service_hours_qtr=new.service_hours_qtr_live)     # what the crew's screen shows on scoring day
 m = make_pipeline(prep(first), gb[-1]).fit(old[first + CAT], old.fails_next_30d)
-print(f"leaky, scored with live values: {roc_auc_score(new.fails_next_30d, m.predict_proba(live[first + CAT])[:, 1]):.3f}")
+q = m.predict_proba(live[first + CAT])[:, 1]
+print(f"leaky, scored with live values: {roc_auc_score(new.fails_next_30d, q):.3f}, "
+      f"average risk claimed {q.mean():.3f}, really happened {new.fails_next_30d.mean():.3f}")
+print("failures it would have flagged (risk over 0.102):", int(new.fails_next_30d[q > 0.102].sum()), "of", int(new.fails_next_30d.sum()))

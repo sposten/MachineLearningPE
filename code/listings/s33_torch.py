@@ -1,7 +1,7 @@
 # %%
 import torch
 from torch import nn
-from s33_data import Xtr, Xva, Xte, ytr, yva, yte        # the same split as Section 33
+from digits_data import Xtr, Xva, Xte, ytr, yva, yte        # the same split as Section 32
 
 torch.manual_seed(0)
 T = lambda a: torch.tensor(a, dtype=torch.float32)
@@ -31,8 +31,8 @@ print(f"stopped after epoch {epoch + 1}, best validation loss {best:.3f}")
 print(f"parameters {sum(p.numel() for p in model.parameters())}, validation accuracy {acc(Xva, yva):.3f}")
 # %%
 import contextlib, io
-with contextlib.redirect_stdout(io.StringIO()):           # Section 33's file prints as it runs
-    from s33_numpy_net import Net
+with contextlib.redirect_stdout(io.StringIO()):           # Section 32's file prints as it runs
+    from s32_numpy_net import Net
 net = Net(64, 32, 10, seed=5)
 twin = nn.Sequential(nn.Linear(64, 32), nn.ReLU(), nn.Linear(32, 10)).double()
 with torch.no_grad():
