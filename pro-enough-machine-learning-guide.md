@@ -1034,3 +1034,1274 @@ Unlike a forest, boosting *will* overfit if you keep adding trees. Stop early.
 There's a newer contender: **tabular foundation models** such as TabPFN, neural networks pretrained on huge numbers of synthetic tables. They can be impressive on small datasets. Check the license before you build on one, since recent TabPFN weights are restricted to non-commercial use.
 
 > **Try It Yourself (6 mins):** Boost by hand. Targets are 10, 20, 60 at $x = 1, 2, 3$. Start from the mean. Fit a one-split tree at $x > 2.5$ to the residuals (each leaf predicts its average), and add half of it. What are the three new predictions, and did the squared error go down?
+
+## Part 3: The Everyday Toolbelt
+
+Models get the glory. This part is where the results come from: feeding the model well, measuring it honestly, and knowing which tool to grab when there are no labels at all.
+
+### 16. Features and Pipelines: Feeding the Model Well
+
+A model only sees the columns you give it. **Feature engineering** is turning raw records into columns that make the pattern easy to find, and on table-shaped data it usually beats switching algorithms. Most of it is domain knowledge. A mechanic will tell you that *months since last service* matters. No algorithm will invent that from a list of dates.
+
+#### The Usual Repairs
+
+**Missing values.** First ask *why* they're missing, because the gap itself may be a clue. If the hard-to-reach pumps lose readings most often, "missing" says something about the pump. The basic recipe is to fill with the median and add a yes/no column saying it was missing. Boosted trees can handle gaps directly.
+
+**Categories.** Models need numbers. **One-hot encoding** makes one yes/no column per category. Don't just number them (Arden = 1, Brightwell = 2) for a linear model, or you've claimed that Brightwell is twice Arden. For categories with real order (small, medium, large), numbering is right. For thousands of categories (ZIP codes), look at **target encoding**, and use the library version, since a homemade one leaks labels.
+
+**Scale.** Standardize for linear models, k-NN, SVMs, clustering, PCA and neural networks. Trees don't need it.
+
+**Skew.** Money and counts often have a long tail. Taking the log can make a stubborn relationship straight.
+
+**Time.** A month number says December (12) and January (1) are far apart. A sine and cosine pair puts them next to each other on a circle:
+
+```python
+month = np.array([1, 6, 12])
+print(np.column_stack([np.sin(2 * np.pi * month / 12), np.cos(2 * np.pi * month / 12)]).round(2))
+```
+
+```text
+[[ 0.5   0.87]
+ [ 0.   -1.  ]
+ [-0.    1.  ]]
+```
+
+January is on the first row, June on the second and December on the third. December and January are neighbors, and June is on the far side.
+
+**Combinations and history.** Ratios (cost per unit), differences (today minus last week) and rolling averages often carry more signal than raw values. Compute them only from the past.
+
+#### Pipelines: Do It Once, Correctly, Everywhere
+
+Every repair above *learns* something, such as a median or a list of categories. It must learn from training rows only and then be applied identically to test rows and to next year's data. Doing that by hand is how leaks and midnight bugs happen. A **pipeline** bundles the steps and the model into one object:
+
+```python
+import numpy as np, pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+df = pd.DataFrame({
+    "vibration": [2.1, np.nan, 4.8, 3.0, 5.2, 2.4],
+    "age":       [3, 11, 18, 7, 22, 2],
+    "maker":     ["Arden", "Corvane", "Corvane", "Arden", "Brightwell", "Arden"],
+    "failed":    [0, 0, 1, 0, 1, 0]})
+
+prep = ColumnTransformer([
+    ("num", make_pipeline(SimpleImputer(strategy="median", add_indicator=True),
+                          StandardScaler()), ["vibration", "age"]),
+    ("cat", OneHotEncoder(handle_unknown="ignore"), ["maker"])])
+pipe = Pipeline([("prep", prep), ("model", LogisticRegression())])
+pipe.fit(df.drop(columns="failed"), df["failed"])
+
+print(list(pipe[:-1].get_feature_names_out()))
+new = pd.DataFrame({"vibration": [np.nan], "age": [15], "maker": ["NeverSeen"]})
+print("new pump:", pipe.predict_proba(new)[0, 1].round(3))
+```
+
+```text
+['num__vibration', 'num__age', 'num__missingindicator_vibration', 'cat__maker_Arden', 'cat__maker_Brightwell', 'cat__maker_Corvane']
+new pump: 0.168
+```
+
+Look at what that object handled without complaint: a pump with no vibration reading, from a maker it had never seen. The unknown maker simply gets zeros in every maker column. (The model is a toy trained on six rows; the plumbing is the point.) One `fit` call trains every step, cross-validation redoes the whole chain inside each fold, and one saved file carries it all to production.
+
+> [!TIP]
+> **If it has a `fit`, it belongs in the pipeline.** That one habit prevents most preprocessing leakage.
+
+> **Try It Yourself (5 mins):** For each column, pick a treatment for a logistic regression: (a) shirt size S/M/L/XL; (b) country, 30 values; (c) annual revenue from \$10,000 to \$2 billion; (d) hour of day; (e) a sensor reading that's blank 15% of the time.
+
+### 17. Classification Metrics, by Hand
+
+A yes/no model can be right two ways and wrong two ways. Count them all and you have a **confusion matrix**. Say 1,000 machines, 40 of which really fail, and the model flags 90:
+
+| | Model said "fail" | Model said "fine" |
+| :--- | :--- | :--- |
+| **Really failed** | 30 (true positives, TP) | 10 (false negatives, FN: misses) |
+| **Really fine** | 60 (false positives, FP: false alarms) | 900 (true negatives, TN) |
+
+Every common metric is a ratio of those four numbers:
+
+- **Accuracy** $= (TP + TN)/\text{all} = 930/1000 = 93\%$. The share that's right. Notice that "never fails" would get 96%, so accuracy says this useful model is *worse than nothing*.
+- **Precision** $= TP/(TP + FP) = 30/90 = 33\%$. When it raises an alarm, how often is it right?
+- **Recall** (also **sensitivity**, or true positive rate) $= TP/(TP + FN) = 30/40 = 75\%$. Of the real failures, how many did it catch?
+- **Specificity** $= TN/(TN + FP) = 900/960 = 93.75\%$. Of the healthy machines, how many did it leave alone?
+- **F1** $= 2PR/(P + R) = 46\%$. The harmonic mean of precision and recall. It's high only when both are.
+
+```python
+import numpy as np
+from sklearn.metrics import confusion_matrix, classification_report
+
+y    = np.array([1]*40 + [0]*960)                          # 40 real failures in 1,000
+pred = np.array([1]*30 + [0]*10 + [1]*60 + [0]*900)        # 30 caught, 10 missed, 60 false alarms
+tn, fp, fn, tp = confusion_matrix(y, pred).ravel()
+prec, rec = tp / (tp + fp), tp / (tp + fn)
+print("TN FP FN TP:", tn, fp, fn, tp)
+print(f"accuracy {(tp+tn)/1000:.3f}  precision {prec:.3f}  recall {rec:.3f}  "
+      f"F1 {2*prec*rec/(prec+rec):.3f}  specificity {tn/(tn+fp):.4f}")
+```
+
+```text
+TN FP FN TP: 900 60 10 30
+accuracy 0.930  precision 0.333  recall 0.750  F1 0.462  specificity 0.9375
+```
+
+#### Which One Do I Want?
+
+Think about which mistake hurts.
+
+- **Misses hurt more** (disease screening, safety): watch recall.
+- **False alarms hurt more** (freezing someone's bank card, deleting an email as spam): watch precision.
+- **Fixed capacity** (a crew can visit 20): use **precision at k** or how many you caught in the top k.
+- **You know the dollar costs:** use them, as Part 4 does.
+
+Precision and recall pull against each other. Flag everything and recall is 100% with terrible precision. Flag only the surest case and precision looks fabulous while you miss nearly everything. So never report one without the other.
+
+F1 is popular because it's one number, but it quietly assumes that precision and recall matter equally. That's rarely what anyone actually believes.
+
+With more than two classes, make a bigger confusion matrix and *look at it*. "It mixes up 4s and 9s" is a finding. "F1 is 0.91" is a shrug. If you must average, **macro** treats every class equally and **micro** treats every row equally.
+
+> **Try It Yourself (5 mins):** Of 500 emails, 100 are spam. A filter flags 90, and 80 of those are really spam. Find accuracy, precision, recall and F1. Which mistakes would your users complain about?
+
+### 18. Curves, Thresholds, Costs and Rare Events
+
+Most classifiers give a score, and *you* choose the cutoff, or **threshold**. Move it and all the numbers in the last section change. Curves show every cutoff at once.
+
+#### ROC and AUC
+
+The **ROC curve** plots recall against the false positive rate as the threshold slides. The area under it, **AUC**, has a lovely plain meaning: pick one random positive and one random negative, and AUC is the chance the model scores the positive higher. A coin flip gets 0.5, and perfect gets 1.0. You can literally count the pairs:
+
+```python
+import numpy as np
+from sklearn.metrics import average_precision_score, roc_auc_score
+
+y     = np.array([1,    0,    1,    0,    0,    1,    0,    0])
+score = np.array([0.90, 0.80, 0.70, 0.55, 0.40, 0.35, 0.20, 0.10])
+pairs = [(p > n) + 0.5 * (p == n) for p in score[y == 1] for n in score[y == 0]]
+print("AUC by counting pairs:", round(np.mean(pairs), 3), " sklearn:", round(roc_auc_score(y, score), 3))
+print("average precision:", round(average_precision_score(y, score), 3))
+```
+
+```text
+AUC by counting pairs: 0.733  sklearn: 0.733
+average precision: 0.722
+```
+
+There are 3 positives and 5 negatives, so 15 pairs, and the model orders 11 correctly. $11/15 = 0.733$.
+
+#### Precision-Recall, for Rare Things
+
+AUC ignores how rare the positives are. Sometimes that's handy, and sometimes it hides the pain. Here's the same model quality at three different base rates:
+
+```python
+rng = np.random.default_rng(0)
+for rate in (0.5, 0.05, 0.005):
+    y = (rng.random(200_000) < rate).astype(int)
+    s = rng.normal(1.5 * y, 1)                             # same separation every time
+    print(f"positives {rate:5.1%}: ROC AUC {roc_auc_score(y, s):.3f}   average precision {average_precision_score(y, s):.3f}")
+```
+
+```text
+positives 50.0%: ROC AUC 0.855   average precision 0.854
+positives  5.0%: ROC AUC 0.854   average precision 0.335
+positives  0.5%: ROC AUC 0.863   average precision 0.067
+```
+
+AUC stays about the same. **Average precision**, the area under the **precision-recall curve**, collapses, because when only one case in 200 is positive, even a decent model's alarms are mostly false.
+
+![Two charts. The ROC curves for 50%, 5% and 0.5% positive rates lie on top of each other, while the precision-recall curves are far apart, with the rarest lowest.](figures/roc-and-pr.svg)
+
+*Figure 7. The same skill at three levels of rarity. ROC can't tell them apart; precision-recall can.*
+
+Use both. Compare average precision with the base rate, which is what random guessing gets. An average precision of 0.22 sounds dreadful until you learn that the base rate is 0.05.
+
+#### Choosing the Threshold
+
+If your probabilities are honest, you don't need to hunt for a threshold. Arithmetic gives it to you. Suppose a false alarm costs $C_{FA}$ and a miss costs $C_{M}$, compared with getting it right. Raise the flag when the expected cost of ignoring is bigger than the expected cost of acting:
+
+$$p \, C_M > (1-p)\, C_{FA} \quad\Longrightarrow\quad p^{*} = \frac{C_{FA}}{C_{FA} + C_M}$$
+
+```python
+def best_threshold(false_alarm_cost, miss_cost):
+    """Flag when p * miss_cost > (1 - p) * false_alarm_cost."""
+    return false_alarm_cost / (false_alarm_cost + miss_cost)
+print(best_threshold(1, 1), round(best_threshold(100, 1900), 3))
+```
+
+```text
+0.5 0.05
+```
+
+Equal costs give the familiar 0.5. If a false alarm costs \$100 and a miss costs \$1,900, flag anything above 5%. That feels wrong the first time, since you'll act on things that probably won't happen. You already do this. You carry an umbrella at 30%.
+
+#### Class Imbalance Isn't a Disease
+
+People see 4% positives and reach for remedies: throw away negatives, duplicate positives, or invent synthetic ones (a method called **SMOTE**). Be careful. All of these change the base rate the model sees, so its probabilities come out inflated. In Section 19 we'll measure it.
+
+In most cases, keep the data as it is, choose a metric that suits rare events, and move the threshold. The real problem is usually too few positives in *absolute* number. Thirty failures are thirty failures, however you copy them. Discarding some negatives to save training time is fine, provided you recalibrate afterward.
+
+> **Try It Yourself (5 mins):** (a) Scores are 0.9, 0.7, 0.6, 0.4, 0.2 with truth 1, 0, 1, 0, 0. Compute AUC by counting pairs. (b) A missed fraud costs \$400 and a false alarm costs \$25 in staff time. What's the break-even probability?
+
+### 19. Calibration: Does 70% Mean 70%?
+
+If a forecaster says "70% chance of rain" on a hundred different days, it should rain on about seventy of them. That's **calibration**. A model can rank perfectly (high AUC) and still have silly probabilities. If you use the number itself, for costs, staffing or a message to a human, you need calibration too.
+
+Here's naive Bayes, whose bad habit was promised in Section 13. Many of the features are redundant copies, so it counts the same evidence over and over:
+
+```python
+import numpy as np
+from sklearn.calibration import CalibratedClassifierCV, calibration_curve
+from sklearn.datasets import make_classification
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import GaussianNB
+
+X, y = make_classification(20000, n_features=12, n_informative=3, n_redundant=7,
+                           weights=[0.8], random_state=2)
+Xtr, Xte, ytr, yte = train_test_split(X, y, random_state=0)
+nb = GaussianNB().fit(Xtr, ytr)
+fixed = CalibratedClassifierCV(GaussianNB(), method="isotonic", cv=5).fit(Xtr, ytr)
+probs = {"naive Bayes": nb.predict_proba(Xte)[:, 1],
+         "naive Bayes, calibrated": fixed.predict_proba(Xte)[:, 1],
+         "always say base rate": np.full(len(yte), ytr.mean())}
+for name, p in probs.items():
+    print(f"{name:24s} AUC {roc_auc_score(yte, p):.3f}  Brier {brier_score_loss(yte, p):.3f}  log loss {log_loss(yte, p):.3f}")
+```
+
+```text
+naive Bayes              AUC 0.908  Brier 0.128  log loss 0.849
+naive Bayes, calibrated  AUC 0.907  Brier 0.093  log loss 0.299
+always say base rate     AUC 0.500  Brier 0.161  log loss 0.503
+```
+
+```python
+said = probs["naive Bayes"]
+band = said > 0.95
+print(f"when it said >95%: average claim {said[band].mean():.3f}, actually happened {yte[band].mean():.3f}")
+```
+
+```text
+when it said >95%: average claim 0.995, actually happened 0.651
+```
+
+When it claimed over 95%, averaging 99.5%, it was right 65% of the time. We've all met this person. Yet its AUC is a healthy 0.908. The *order* is good and the *numbers* are bad.
+
+The **Brier score** is the mean squared error of the probabilities, and log loss is the penalty from Section 10. Both are lower-is-better, and both reward ranking *and* honesty. By log loss, raw naive Bayes (0.849) is worse than always quoting the base rate (0.503).
+
+![Reliability diagram. The raw naive Bayes line falls far below the diagonal at high probabilities; after calibration the line follows the diagonal.](figures/calibration.svg)
+
+*Figure 8. A reliability diagram. On the dotted diagonal, the model means what it says. Below it, the model is overconfident.*
+
+#### The Fix
+
+**Calibrating** means learning a small correction from the model's scores to honest probabilities, using held-out data. `CalibratedClassifierCV` does it with cross-validation. The `sigmoid` method (also called Platt scaling) fits an S-curve and works with little data. The `isotonic` method fits any rising staircase and wants a thousand or more examples. AUC barely moves, since the order hardly changes.
+
+Logistic regression is usually close to calibrated already. Boosted trees are often decent, while forests tend to shy away from 0 and 1. Don't guess. Draw the diagram.
+
+#### What Reweighting Does to Probabilities
+
+```python
+base = LogisticRegression().fit(Xtr, ytr)
+heavy = LogisticRegression(class_weight="balanced").fit(Xtr, ytr)
+for name, m in [("plain", base), ("class_weight=balanced", heavy)]:
+    p = m.predict_proba(Xte)[:, 1]
+    print(f"{name:22s} AUC {roc_auc_score(yte, p):.3f}  average claim {p.mean():.3f}  true rate {yte.mean():.3f}")
+```
+
+```text
+plain                  AUC 0.916  average claim 0.201  true rate 0.202
+class_weight=balanced  AUC 0.916  average claim 0.336  true rate 0.202
+```
+
+`class_weight="balanced"` leaves the ranking untouched here but makes the model claim 34% on average when the truth is 20%. If you feed that to the cost formula above, you'll send trucks everywhere.
+
+> **Try It Yourself (4 mins):** A model gave ten customers a 0.3 chance of leaving, and six left. It gave ten others 0.8, and eight left. (a) Where is it miscalibrated, and in which direction? (b) Compute the Brier score for those 20 customers.
+
+### 20. Regression Metrics: How Far Off, and Which Way?
+
+For numeric predictions, the question is how far off you were. Five homes, in tens of thousands of dollars, with one that got away:
+
+```python
+import numpy as np
+y    = np.array([10., 12., 15., 20., 40.])
+pred = np.array([11., 11., 16., 18., 30.])
+err = pred - y
+print("MAE ", np.abs(err).mean())
+print("RMSE", np.sqrt((err**2).mean()).round(3))
+print("MAPE", f"{(np.abs(err) / y).mean():.1%}")
+print("R2  ", (1 - (err**2).sum() / ((y - y.mean())**2).sum()).round(3))
+print("bias", err.mean())
+```
+
+```text
+MAE  3.0
+RMSE 4.626
+MAPE 12.0%
+R2   0.818
+bias -2.2
+```
+
+- **MAE** (mean absolute error) is the average miss, 3.0. It's in the same units as the thing you predict, and anybody can understand it.
+- **RMSE** (root mean squared error) is 4.6. Squaring lets the one miss of 10 dominate. Use it when big misses are disproportionately bad. If RMSE is far above MAE, you have a few large errors to investigate.
+- **MAPE** (mean absolute percentage error) is 12%. It's popular in business, but it blows up near zero and quietly favors models that guess low.
+- **$R^2$** is the share of variation explained, compared with always guessing the mean. 1 is perfect, 0 is no better than the mean, and negative is worse, which is allowed and embarrassing.
+- **Bias** (mean error) is −2.2: on average, this model guesses low. Two models with the same MAE can have very different bias. If you're ordering stock, that's the difference between empty shelves and full warehouses.
+
+The metric quietly decides what the model predicts. Minimizing squared error gives you the *mean*. Minimizing absolute error gives you the *median*. With skewed data those are different numbers. And if running short costs more than running over, you can predict a high percentile on purpose, using **quantile regression**.
+
+Whatever you choose, plot predicted against actual and look at the points. A single number can't tell you that all the big errors are on one street.
+
+> **Try It Yourself (4 mins):** Actual: 100, 200, 300. Predicted: 110, 190, 330. Compute MAE, RMSE, MAPE and bias. If the first actual had been 1 and its prediction 11, which metric goes haywire?
+
+### 21. Tuning Without Fooling Yourself
+
+**Hyperparameters** are the settings you choose before training: the tree size, the learning rate, `alpha`. The parameters are what training finds. **Tuning** means searching for good settings, and the trick is to do it without quietly training on your validation data.
+
+#### Search Methods
+
+- **By hand**, one dial at a time. It's underrated for learning what each dial does.
+- **Grid search** tries every combination. Four settings with five values each is 625 runs, so it gets silly fast.
+- **Random search** tries random combinations. It's usually the better deal, because often only one or two dials matter, and random search tries more distinct values of each.
+- **Smarter search** (Optuna, or scikit-learn's successive halving) spends its effort where results look promising. Worth it when each run is expensive.
+
+Search things like learning rates and penalties on a log scale: 0.01, 0.03, 0.1, 0.3.
+
+```python
+import numpy as np
+from scipy.stats import loguniform, randint
+from sklearn.datasets import load_breast_cancer
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold, train_test_split
+
+X, y = load_breast_cancer(return_X_y=True)
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.25, random_state=0, stratify=y)
+search = RandomizedSearchCV(
+    HistGradientBoostingClassifier(random_state=0),
+    {"learning_rate": loguniform(0.02, 0.3), "max_leaf_nodes": randint(4, 32),
+     "min_samples_leaf": randint(5, 60), "l2_regularization": loguniform(1e-3, 10)},
+    n_iter=25, scoring="neg_log_loss", random_state=0,
+    cv=StratifiedKFold(5, shuffle=True, random_state=0)).fit(Xtr, ytr)
+print({k: round(float(v), 3) for k, v in search.best_params_.items()})
+print("best CV log loss:", round(-search.best_score_, 3), " held-out log loss:", round(-search.score(Xte, yte), 3))
+```
+
+```text
+{'l2_regularization': 0.01, 'learning_rate': 0.071, 'max_leaf_nodes': 7.0, 'min_samples_leaf': 28.0}
+best CV log loss: 0.091  held-out log loss: 0.144
+```
+
+The best cross-validated log loss was 0.091, but on held-out data it was 0.144. Some of that gap is just the luck of a 143-row test set. Some is the **winner's curse**: the best of 25 tries is partly the luckiest. Here's that effect with nothing else mixed in:
+
+```python
+rng = np.random.default_rng(0)
+truth = rng.integers(0, 2, 200)
+scores = [(rng.integers(0, 2, 200) == truth).mean() for _ in range(500)]     # 500 coin-flip "models"
+print(f"best of 500 random guessers: {max(scores):.3f}")
+```
+
+```text
+best of 500 random guessers: 0.615
+```
+
+Five hundred coin-flippers, and the best "model" is 61.5% accurate. On new data it would be 50%. Somebody somewhere is writing a press release about it.
+
+#### Good Habits
+
+1. **Set a budget** before you start. "25 runs, then stop."
+2. **Tune the metric you actually care about**, or log loss if you need probabilities.
+3. **Prefer a plateau to a peak.** If neighboring settings score nearly as well, the choice is sturdy. If they don't, you've found luck.
+4. **Within noise, choose the simpler model.**
+5. **Write down every run**, including the failures. A text file is fine. **Experiment trackers** such as MLflow do it for you.
+6. **When tuning stops helping, go back to the data.** It almost always has more to give.
+
+> **Try It Yourself (4 mins):** (a) How many model fits does a grid of 4 × 3 × 5 settings need with 5-fold CV? (b) Configuration A scores 0.842 ± 0.015 with 3 features and B scores 0.846 ± 0.016 with 60. Which do you ship, and why?
+
+### 22. Clustering: Finding Groups Nobody Labeled
+
+**Clustering** sorts unlabeled things into groups of similar items. It's useful for exploring customers, spotting kinds of failure, or organizing a big pile of documents.
+
+#### k-Means in Eight Lines
+
+Pick $k$ starting centers. Then repeat two steps: each point joins its nearest center, and each center moves to the middle of its members.
+
+```python
+import numpy as np
+from sklearn.cluster import DBSCAN, KMeans
+from sklearn.datasets import make_blobs, make_moons
+from sklearn.metrics import adjusted_rand_score, silhouette_score
+
+def kmeans(X, k, steps=20, seed=0):
+    rng = np.random.default_rng(seed)
+    centers = X[rng.choice(len(X), k, replace=False)]
+    for _ in range(steps):
+        label = ((X[:, None] - centers) ** 2).sum(axis=2).argmin(axis=1)          # join nearest center
+        centers = np.array([X[label == j].mean(axis=0) for j in range(k)])        # move to the middle
+    return label, centers
+
+X, true = make_blobs(300, centers=[[0, 0], [5, 1], [2, 5]], random_state=0)
+label, centers = kmeans(X, 3)
+print("centers:", centers.round(1).tolist(), " match with truth:", round(adjusted_rand_score(true, label), 3))
+```
+
+```text
+centers: [[4.8, 0.9], [-0.0, 0.2], [1.9, 5.0]]  match with truth: 0.941
+```
+
+It found the three groups we planted at (0, 0), (5, 1) and (2, 5). The match score is the **adjusted Rand index**: 1 is perfect agreement and about 0 is random.
+
+But who said three? Usually you must choose $k$. Two helpers are **inertia**, the total squared distance to the centers (look for the "elbow" where improvement slows), and the **silhouette score**, which compares how close each point is to its own group versus the next one:
+
+```python
+for k in range(2, 7):
+    m = KMeans(k, n_init=10, random_state=0).fit(X)
+    print(k, "inertia", round(m.inertia_), " silhouette", round(silhouette_score(X, m.labels_), 3))
+```
+
+```text
+2 inertia 1783  silhouette 0.442
+3 inertia 584  silhouette 0.616
+4 inertia 493  silhouette 0.49
+5 inertia 422  silhouette 0.43
+6 inertia 348  silhouette 0.396
+```
+
+Both point to 3. Real data is rarely this polite.
+
+#### When Blobs Aren't Blobs
+
+k-means assumes round groups of similar size. **DBSCAN** instead grows groups through dense areas and leaves loners marked as noise. You don't pick $k$, but you do pick a neighborhood radius.
+
+```python
+M, t = make_moons(400, noise=0.06, random_state=0)
+print("moons, k-means:", round(adjusted_rand_score(t, KMeans(2, n_init=10, random_state=0).fit_predict(M)), 2),
+      " DBSCAN:", round(adjusted_rand_score(t, DBSCAN(eps=0.2).fit_predict(M)), 2))
+```
+
+```text
+moons, k-means: 0.27  DBSCAN: 1.0
+```
+
+![Two interlocking crescents. k-means cuts straight across both; DBSCAN assigns each crescent its own group.](figures/clusters.svg)
+
+*Figure 9. Same points, two ideas of what a "group" is. Neither is wrong in general. One is wrong here.*
+
+**HDBSCAN** is a sturdier relative of DBSCAN that copes with groups of different density, and scikit-learn includes it. **Hierarchical clustering** builds a family tree of merges you can cut at any height.
+
+> [!CAUTION]
+> **Clustering always finds clusters.** Give k-means a shapeless cloud and ask for five groups, and you'll get five confident groups. Check that they're stable (rerun on half the data), that they differ on something you *didn't* cluster on, and that somebody can use them. Scale the features first, or the one with the biggest numbers decides everything.
+
+> **Try It Yourself (5 mins):** Run k-means by hand on 1, 2, 3, 10, 11, 12 with starting centers 1 and 2. How many rounds until nothing changes, and where do the centers end up?
+
+### 23. PCA, t-SNE and UMAP: Maps of High-Dimensional Data
+
+You can't look at 64 columns, but you can look at two. **Dimension reduction** squeezes many columns into a few while trying to keep what matters.
+
+#### PCA: The Best Flat Shadow
+
+**Principal component analysis** (PCA) finds the directions in which the data varies most and projects onto them. It's a shadow puppet: turn the object until the shadow shows the most shape. (The Linear Algebra guide's §27 derives it; one call to the **singular value decomposition** does the work.)
+
+```python
+import numpy as np
+from sklearn.datasets import load_digits
+
+X, y = load_digits(return_X_y=True)
+Xc = X - X.mean(axis=0)
+U, S, Vt = np.linalg.svd(Xc, full_matrices=False)
+share = S**2 / (S**2).sum()
+print("first five components explain:", share[:5].round(3))
+print("components for 90% of the variance:", int(np.searchsorted(share.cumsum(), 0.90)) + 1, "of 64")
+
+from sklearn.decomposition import PCA
+print("sklearn agrees:", np.allclose(PCA(5).fit(X).explained_variance_ratio_, share[:5]))
+```
+
+```text
+first five components explain: [0.149 0.136 0.118 0.084 0.058]
+components for 90% of the variance: 21 of 64
+sklearn agrees: True
+```
+
+For the digits, 21 combined columns hold 90% of the variation of the original 64. Neighboring pixels repeat each other, so there's plenty to squeeze. PCA is good for compression, for removing redundancy before another model, and for a first look. It's linear and repeatable, and distances on the map mean something.
+
+One caution: *varies most* isn't the same as *matters most*. The direction that predicts your target may be a quiet one that PCA throws away.
+
+#### t-SNE and UMAP: Beautiful and Treacherous
+
+**t-SNE** and **UMAP** draw a map in which close neighbors stay close, bending everything else as needed. They're superb at showing that groups exist.
+
+![Three maps of handwritten digits, drawn with the digit itself as the marker. PCA shows an overlapping cloud, t-SNE and UMAP show separate islands for most digits.](figures/digit-maps.svg)
+
+*Figure 10. The same digits, three maps, with each point drawn as its true label. None of the methods was told the labels.*
+
+They're also easy to misread:
+
+- **The gaps between islands and the sizes of islands mean little.** The methods stretch space on purpose.
+- **Settings change the picture.** Try several values of the main dial (**perplexity** for t-SNE, `n_neighbors` for UMAP) and several seeds.
+- **They can draw clumps in pure noise:**
+
+```python
+from sklearn.manifold import TSNE
+noise = np.random.default_rng(0).normal(size=(300, 20))          # one shapeless blob
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+for perp in (5, 30):
+    Z = TSNE(perplexity=perp, random_state=0).fit_transform(noise)
+    lab = KMeans(6, n_init=10, random_state=0).fit_predict(Z)
+    print(f"perplexity {perp}: silhouette of 6 'clusters' in the picture {silhouette_score(Z, lab):.2f}, "
+          f"in the real data {silhouette_score(noise, lab):.2f}")
+```
+
+```text
+perplexity 5: silhouette of 6 'clusters' in the picture 0.35, in the real data -0.00
+perplexity 30: silhouette of 6 'clusters' in the picture 0.34, in the real data 0.01
+```
+
+That's one shapeless blob of random numbers. On the map, six "clusters" look moderately well separated (0.35). In the actual data there's nothing (about 0). So use these maps to come up with ideas, then check them in the original columns. Don't cluster the map and publish the result.
+
+> **Try It Yourself (4 mins):** (a) Two islands on a t-SNE map are twice as far apart as two others. What can you conclude? (b) You have height in centimeters and height in inches as two columns. How many principal components carry the information? (c) Should PCA be fitted before or after splitting?
+
+### 24. Three Quick Tours: Anomalies, Recommendations, Time Series
+
+Each of these is a field of its own. Here's enough to start sensibly.
+
+#### Anomaly Detection: Which One Is Weird?
+
+If you have labeled examples of the bad thing, use classification. If you don't, look for what's unusual. An **isolation forest** makes random cuts and flags points that get separated quickly. Compare it with a humble **z-score**, the number of standard deviations from average:
+
+```python
+import numpy as np
+from sklearn.ensemble import IsolationForest
+rng = np.random.default_rng(0)
+normal = rng.normal([50, 3], [4, 0.4], (500, 2))                 # temperature, vibration
+odd = np.array([[50, 6.0], [75, 3.0], [58, 2.0]])
+det = IsolationForest(contamination=0.01, random_state=0).fit(normal)
+print("odd readings (-1 = anomaly):", det.predict(odd), " flagged among normal:", int((det.predict(normal) == -1).sum()))
+z = np.abs((odd - normal.mean(axis=0)) / normal.std(axis=0))
+print("largest z-score of each odd reading:", z.max(axis=1).round(1))
+```
+
+```text
+odd readings (-1 = anomaly): [ 1  1 -1]  flagged among normal: 5
+largest z-score of each odd reading: [7.8 6.4 2.6]
+```
+
+This is a nice surprise. The three odd readings are a vibration of 6.0 (7.8 standard deviations out), a temperature of 75 (6.4 out), and a mild but unusual *combination*. The isolation forest flagged only the combination and shrugged at the two wild ones! Each of those is extreme in one column and ordinary in the other, and random cuts don't always isolate that. The z-score catches the wild ones and misses the combination. So run the simple check first, then add the clever one, and test both on weirdness you planted yourself.
+
+The hard part isn't the algorithm, though. "Unusual" isn't the same as "bad," and someone has to look at every alert.
+
+#### Recommenders: People Like You Liked This
+
+Picture a grid of users and items, mostly empty. **Matrix factorization** gives each user and each item a short list of numbers, learned so that multiplying them together matches the ratings we have. Then it fills in the blanks:
+
+```python
+users, items, k = 60, 40, 3
+true = rng.normal(size=(users, k)) @ rng.normal(size=(items, k)).T
+seen = rng.random((users, items)) < 0.35                          # we only see 35% of ratings
+obs = true + rng.normal(0, 0.3, true.shape)
+P, Q = rng.normal(0, 0.1, (users, k)), rng.normal(0, 0.1, (items, k))
+for _ in range(20):                                               # alternate: solve users, then items
+    for u in range(users):
+        A = Q[seen[u]]; P[u] = np.linalg.solve(A.T @ A + 0.3 * np.eye(k), A.T @ obs[u, seen[u]])
+    for i in range(items):
+        A = P[seen[:, i]]; Q[i] = np.linalg.solve(A.T @ A + 0.3 * np.eye(k), A.T @ obs[seen[:, i], i])
+rmse = lambda e: np.sqrt((e**2).mean())
+print(f"unseen ratings: RMSE {rmse((P @ Q.T - true)[~seen]):.2f}, guessing the average {rmse((obs[seen].mean() - true)[~seen]):.2f}")
+```
+
+```text
+unseen ratings: RMSE 0.25, guessing the average 1.84
+```
+
+Seeing only 35% of the grid, it predicts the rest far better than guessing the average. It's this good because we built the data from exactly three hidden tastes. Real people are messier.
+
+Real recommenders wrestle with newcomers (the **cold start** problem: no history), with popularity crowding everything else out, and with feedback loops, since people can only click what you show them. Judge them with live experiments. And decide what you're optimizing: maximizing clicks and being good for people are different goals.
+
+#### Time Series: Respect the Calendar
+
+Forecasting has one iron rule, which is that time only runs forward. Never shuffle. And always begin with two naive forecasts, "same as last time" and "same as this time last year":
+
+```python
+t = np.arange(120)                                                # ten years of months
+demand = 100 + 0.4 * t + 15 * np.sin(2 * np.pi * t / 12) + rng.normal(0, 4, 120)
+train, test = demand[:108], demand[108:]
+naive = np.repeat(train[-1], 12)
+seasonal = train[-12:]                                            # same month last year
+A = lambda t: np.column_stack([np.ones(len(t)), t, np.sin(2*np.pi*t/12), np.cos(2*np.pi*t/12)])
+linear = A(t[108:]) @ np.linalg.lstsq(A(t[:108]), train, rcond=None)[0]
+for name, f in [("last value", naive), ("same month last year", seasonal), ("trend + season", linear)]:
+    print(f"{name:22s} MAE {np.abs(f - test).mean():.1f}")
+```
+
+```text
+last value             MAE 16.5
+same month last year   MAE 5.1
+trend + season         MAE 3.9
+```
+
+Ten years of invented monthly demand with a trend and a season. "Same month last year" gets most of the way there, and a small regression with a trend and a yearly wave does better. Classic tools have names like exponential smoothing and ARIMA. Boosted trees with lagged values as features are strong when you have many related series. Whatever you use, forecast a *range*. A single number will be wrong, and people will remember.
+
+> **Try It Yourself (5 mins):** (a) Your anomaly detector flags 1% of 50,000 daily events, and about 10 per day are truly bad. If it catches all 10, what share of alerts is real? (b) Sales for the last four quarters were 80, 100, 120, 150. Give the naive and seasonal-naive forecasts for next quarter.
+
+## Part 4: Which Pumps Need a Visit? A Complete Project
+
+Time to do the whole thing. Cedar Hollow Water is a fictional small utility with 240 pumps. When a pump fails without warning, it's an emergency: overtime, rented equipment, unhappy customers. Jordan runs the maintenance crew. Priya is the analyst who gets to answer Jordan's question: *which pumps should we look at this month?*
+
+The data is synthetic, generated by `code/pumps/pumpdata.py`, and all the dollar figures are invented. That buys us something you never get at work. We know the true failure probability of every pump, so at the end we can see how close the model came to the best possible answer. We'll keep that hidden until then, and we'll make a mistake on the way that's worth making once.
+
+### 25. Step 1: The Brief, the Costs and the Data
+
+Priya starts with the five questions from Section 4, not with code.
+
+| Question | Answer |
+| :--- | :--- |
+| What decision? | Which pumps Jordan's crew visits each month |
+| One row, one label? | One pump in one month; label is 1 if it fails in the next 30 days |
+| When, knowing what? | On the first morning of the new month, using readings through the month just ended |
+| What do mistakes cost? | See below |
+| What happens now? | About 20 visits a month, chosen by habit and hunch |
+
+Jordan supplies the costs. A visit costs about \$900. If the crew finds trouble, a planned repair is about \$3,000. An emergency failure is about \$14,000. And visits aren't perfect: Jordan reckons they prevent the failure 8 times out of 10.
+
+So when is a visit worth it? If the chance of failure is $p$, not visiting costs $14{,}000\,p$ on average. Visiting costs \$900, plus, when there's trouble, \$3,000 with 80% success or \$14,000 with 20%. Set the two equal and the break-even point is
+
+$$p^{*} = \frac{900}{0.8 \times (14{,}000 - 3{,}000)} = 0.102$$
+
+```python
+from pumplib import P_STAR
+print("worth a visit when the chance of failure is above", round(P_STAR, 3))
+```
+
+```text
+worth a visit when the chance of failure is above 0.102
+```
+
+That little number, agreed on with the customer before any modeling, will do more work than any algorithm in this guide.
+
+#### Look Before You Model
+
+```python
+from pumpdata import make_pumps
+df, _ = make_pumps()                     # the second item is the hidden truth; hands off
+hours = [c for c in df.columns if c.startswith("service_hours")]      # Section 27 looks at these
+df = df.drop(columns=hours)
+print(df.shape, "| pumps:", df.pump_id.nunique(), "| months:", df.month.min(), "to", df.month.max())
+print(df.iloc[240 * 30 + 5].to_string())
+```
+
+```text
+(11520, 13) | pumps: 240 | months: 2022-01 to 2025-12
+pump_id                        P005
+month                       2024-07
+station                         S06
+pump_type               submersible
+supplier                      Arden
+age_years                      14.1
+run_hours                     436.0
+starts_per_day                  5.5
+vibration_mm_s                 4.37
+motor_temp_c                   61.8
+flow_ratio                    0.908
+months_since_service              4
+fails_next_30d                    0
+```
+
+Four years of monthly records with 13 columns. Now the basic questions: how rare is a failure, what's missing, and does anything jump out?
+
+```python
+print("failure rate:", round(df.fails_next_30d.mean(), 4), "| per month:", round(df.groupby("month").fails_next_30d.sum().mean(), 1))
+print("missing vibration by type:")
+print(df.vibration_mm_s.isna().groupby(df.pump_type).mean().round(3).to_string())
+print("failure rate by supplier:")
+print(df.groupby("supplier").fails_next_30d.agg(["mean", "size"]).round(3).to_string())
+```
+
+```text
+failure rate: 0.045 | per month: 10.8
+missing vibration by type:
+pump_type
+booster        0.030
+centrifugal    0.031
+submersible    0.220
+failure rate by supplier:
+             mean  size
+supplier               
+Arden       0.045  4896
+Brightwell  0.042  4512
+Corvane     0.050  2112
+```
+
+Three findings. Failures are rare: 4.5% of pump-months, about 11 a month. Submersible pumps lose their vibration reading 22% of the time, because the sensors sit at the bottom of a well. So the gaps aren't random, and we'll keep a "was missing" flag. And supplier differences are small.
+
+#### Decide the Splits Now
+
+The model will predict the future, so the splits go by date. The label for May isn't known until the end of June, so there's a gap month between piles.
+
+```python
+train = df[df.month <= "2024-05"]        # labels for May are only known at the end of June
+valid = df[(df.month >= "2024-07") & (df.month <= "2024-11")]
+test  = df[df.month >= "2025-01"]
+for name, d in [("train", train), ("valid", valid), ("test", test)]:
+    print(f"{name}: {len(d):5d} rows, {d.fails_next_30d.sum():3d} failures")
+```
+
+```text
+train:  6960 rows, 278 failures
+valid:  1200 rows,  69 failures
+test:  2880 rows, 144 failures
+```
+
+The test set is 2025. Nobody looks at it until Section 30.
+
+> [!NOTE]
+> **Rows aren't the sample size that matters.** The training set has 6,960 rows but only 278 failures. Those 278 are what the model learns from, so keep it simple.
+
+> **Try It Yourself (4 mins):** (a) Recompute the break-even probability if a visit costs \$1,500. (b) What if visits prevented every failure? (c) Why would it be a mistake to let June 2024 into the training set when validation starts in July?
+
+### 26. Step 2: A Baseline Jordan Would Believe
+
+Before a model, Priya tries the spreadsheet test: sort by one column, visit the top 20.
+
+```python
+from pumpdata import make_pumps
+from pumplib import cost, top_per_month
+import numpy as np
+
+df, _ = make_pumps()
+valid = df[(df.month >= "2024-07") & (df.month <= "2024-11")]
+y = valid.fails_next_30d
+rng = np.random.default_rng(0)
+rules = {
+    "visit nobody":               np.zeros(len(valid), bool),
+    "20 at random":               top_per_month(valid.month, rng.random(len(valid))),
+    "20 oldest":                  top_per_month(valid.month, valid.age_years),
+    "20 longest since service":   top_per_month(valid.month, valid.months_since_service),
+    "20 highest vibration":       top_per_month(valid.month, valid.vibration_mm_s.fillna(0)),
+}
+for name, visit in rules.items():
+    print(f"{name:26s} caught {y[visit].sum():2d} of {y.sum()}   cost per month ${cost(y, visit) / 5:,.0f}")
+```
+
+```text
+visit nobody               caught  0 of 69   cost per month $193,200
+20 at random               caught  5 of 69   cost per month $202,400
+20 oldest                  caught  4 of 69   cost per month $204,160
+20 longest since service   caught 19 of 69   cost per month $177,760
+20 highest vibration       caught 25 of 69   cost per month $167,200
+```
+
+Read it slowly, because it's full of lessons.
+
+- **Doing nothing costs \$193,200 a month** in emergencies. That's the real baseline.
+- **Random visits make it worse.** At \$900 each, visiting pumps blindly costs more than it saves.
+- **"The oldest pumps" is no better than random.** It's what everyone on the crew assumed. In this data, the pump's age matters far less than wear since its last service.
+- **"Highest vibration" is good.** It finds 25 of 69 failures and saves \$26,000 a month compared with doing nothing.
+
+Jordan can do that last one tomorrow with a spreadsheet, and *should*. That's the first deliverable: useful, free, and understood by everybody. The model now has a real opponent.
+
+> **Try It Yourself (4 mins):** Check the first row by hand: 69 failures over five months at \$14,000 each. Then check "20 highest vibration": 25 caught, 44 missed, 100 visits. (A caught failure costs, on average, $0.8 \times 3{,}000 + 0.2 \times 14{,}000$.)
+
+### 27. Step 3: A Model That's Too Good
+
+The maintenance system's export has another promising column, `service_hours_qtr`: technician hours logged on the pump this quarter. More hours must mean a troublesome pump, right? Priya includes it, takes a quick random split, and fits gradient boosting.
+
+```python
+from pumpdata import make_pumps
+from pumplib import NUM, CAT, prep
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.inspection import permutation_importance
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+
+df, _ = make_pumps()
+history = df[df.month <= "2024-11"]
+first = NUM[:-1] + ["service_hours_qtr"]           # everything the export gave us
+A, B = train_test_split(history, test_size=0.25, random_state=0)
+gb = make_pipeline(prep(first), HistGradientBoostingClassifier(
+    learning_rate=0.05, max_iter=150, max_leaf_nodes=8, random_state=0))
+gb.fit(A[first + CAT], A.fails_next_30d)
+print("AUC:", round(roc_auc_score(B.fails_next_30d, gb.predict_proba(B[first + CAT])[:, 1]), 3))
+```
+
+```text
+AUC: 0.91
+```
+
+AUC 0.91! For a noisy mechanical problem where the best single reading is only modestly useful, that's spectacular. One of Priya's colleagues suggests cake. Priya, who has read Section 6, gets suspicious and checks what the model is leaning on. **Permutation importance** shuffles one column at a time and measures how much the score drops:
+
+```python
+imp = permutation_importance(gb, B[first + CAT], B.fails_next_30d, scoring="roc_auc",
+                             n_repeats=5, random_state=0)
+for name, v in sorted(zip(first + CAT, imp.importances_mean), key=lambda t: -t[1])[:5]:
+    print(f"{name:22s} {v:.3f}")
+```
+
+```text
+service_hours_qtr      0.144
+months_since_service   0.077
+flow_ratio             0.030
+motor_temp_c           0.008
+vibration_mm_s         0.005
+```
+
+One column does about twice the work of the next, and it isn't a sensor. So she looks at a single pump that failed:
+
+```python
+pump = df[df.pump_id == df[(df.fails_next_30d == 1) & (df.month == "2023-04")].pump_id.iloc[0]]
+print(pump[(pump.month >= "2023-03") & (pump.month <= "2023-07")][
+    ["month", "fails_next_30d", "service_hours_qtr", "service_hours_trailing90"]].to_string(index=False))
+```
+
+```text
+  month  fails_next_30d  service_hours_qtr  service_hours_trailing90
+2023-03               0                1.2                       1.2
+2023-04               1               27.0                       0.5
+2023-05               0               27.0                      27.2
+2023-06               0               27.0                      27.0
+2023-07               0                0.5                      27.1
+```
+
+There it is. In April, *before* the failure, the quarterly column already says 27 hours. The trailing 90-day column says 0.5. How could April know about 27 hours of repair work that happened in May?
+
+Because the export was pulled *later*. "This quarter's hours" is a running total that keeps updating, and the export shows its **final** value on all three months' rows. The April row contains May's emergency repair. The label leaked into the features through a completely innocent report.
+
+```python
+pos = history.month.dt.month % 3                   # 1 = first month of a quarter, 0 = last
+for p, label in [(1, "first month of quarter"), (2, "second month"), (0, "last month")]:
+    m = pos == p
+    print(f"{label:24s} AUC of service_hours_qtr alone: {roc_auc_score(history.fails_next_30d[m], history.service_hours_qtr[m]):.3f}")
+```
+
+```text
+first month of quarter   AUC of service_hours_qtr alone: 0.951
+second month             AUC of service_hours_qtr alone: 0.959
+last month               AUC of service_hours_qtr alone: 0.359
+```
+
+In the first two months of each quarter, that single column predicts failure with an AUC around 0.95. In the last month, when there's no "later this quarter" left, it's useless, even slightly backward.
+
+![Bar chart of technician hours shown before a failure. The quarterly total shows about 20 hours in the first and second months of a quarter and 1.9 in the third; the trailing three-month column shows under 2 hours in every month.](figures/leaky-column.svg)
+
+*Figure 11. Average hours on file for pumps about to fail. The striped bars already contain the repair that hasn't happened yet.*
+
+#### The Part That Surprises People
+
+Surely a proper split by date would have caught this? Let's see:
+
+```python
+fixed = NUM + CAT                                  # same model, trailing hours instead
+gb2 = make_pipeline(prep(NUM), gb[-1]).fit(A[fixed], A.fails_next_30d)
+print("without the leak, same random split:", round(roc_auc_score(B.fails_next_30d, gb2.predict_proba(B[fixed])[:, 1]), 3))
+old, new = history[history.month <= "2024-05"], history[history.month >= "2024-07"]
+for name, cols, num in [("leaky", first + CAT, first), ("clean", fixed, NUM)]:
+    m = make_pipeline(prep(num), gb[-1]).fit(old[cols], old.fails_next_30d)
+    print(f"{name}, tested on later months: {roc_auc_score(new.fails_next_30d, m.predict_proba(new[cols])[:, 1]):.3f}")
+live = new.assign(service_hours_qtr=new.service_hours_qtr_live)     # what the crew's screen shows on scoring day
+m = make_pipeline(prep(first), gb[-1]).fit(old[first + CAT], old.fails_next_30d)
+q = m.predict_proba(live[first + CAT])[:, 1]
+print(f"leaky, scored with live values: {roc_auc_score(new.fails_next_30d, q):.3f}, "
+      f"average risk claimed {q.mean():.3f}, really happened {new.fails_next_30d.mean():.3f}")
+print("failures it would have flagged (risk over 0.102):", int(new.fails_next_30d[q > 0.102].sum()), "of", int(new.fails_next_30d.sum()))
+```
+
+```text
+without the leak, same random split: 0.83
+leaky, tested on later months: 0.962
+clean, tested on later months: 0.853
+leaky, scored with live values: 0.851, average risk claimed 0.026, really happened 0.058
+failures it would have flagged (risk over 0.102): 23 of 69
+```
+
+No! On later months the leaky model scores 0.962, even *higher*. The leak is in the data itself, so it's in every row of every split. **No cross-validation scheme can find a column that lies the same way everywhere.** Only asking "what would this cell have said on that morning?" can.
+
+The last two lines show what production would look like. We score the leaky model using what the crew's screen would have shown on the day. Its ranking falls to 0.851, no better than the clean model. Worse, its probabilities are ruined. It claims an average risk of 2.6% when 5.8% fail, because it's waiting for repair hours that never appear in time. It would have flagged only 23 of 69 failures.
+
+The fix is `service_hours_trailing90`: hours in the 90 days up to the end of the month, computed from dated work orders. Same idea, no time travel.
+
+> [!WARNING]
+> **Beware any column with "total," "status," "current" or "last updated" in its meaning.** Those get overwritten. Ask for the dated events underneath and compute the feature yourself, as of the prediction date.
+
+> **Try It Yourself (5 mins):** For each column, say whether it's safe at prediction time: (a) `warranty_status` as shown in today's export; (b) count of work orders opened before the month ended; (c) `replaced_by_pump_id`; (d) average vibration of the same station over the past 3 months. How would you repair the unsafe ones?
+
+### 28. Step 4: Honest Splits and Three Candidates
+
+Clean features, proper dates. Priya compares three models using walk-forward validation inside the training years: train up to a date, skip a month, test on the next few, then slide forward. She decides in advance to judge by log loss, since the plan depends on honest probabilities, and to take the simplest model if it's close.
+
+```python
+import numpy as np
+from pumpdata import make_pumps
+from pumplib import NUM, CAT, prep, cost, top_per_month
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score, log_loss, roc_auc_score
+from sklearn.pipeline import make_pipeline
+
+df, _ = make_pumps()
+months = np.array(sorted(df.month.unique()))
+F, target = NUM + CAT, "fails_next_30d"
+folds = [("2022-12", "2023-02", "2023-06"), ("2023-06", "2023-08", "2023-12"),
+         ("2023-12", "2024-02", "2024-05")]            # train up to, test from, test to
+
+def walk_forward(model, features=F):
+    out = []
+    for upto, start, end in folds:
+        a, b = df[df.month <= upto], df[(df.month >= start) & (df.month <= end)]
+        p = model.fit(a[features], a[target]).predict_proba(b[features])[:, 1]
+        out.append([roc_auc_score(b[target], p), average_precision_score(b[target], p), log_loss(b[target], p)])
+    return np.mean(out, axis=0)
+
+models = {
+    "logistic regression": make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)),
+    "random forest": make_pipeline(prep(), RandomForestClassifier(400, min_samples_leaf=20, n_jobs=4, random_state=0)),
+    "gradient boosting": make_pipeline(prep(), HistGradientBoostingClassifier(
+        learning_rate=0.05, max_iter=80, max_leaf_nodes=6, min_samples_leaf=60, random_state=0)),
+}
+print("                       AUC    AP     log loss")
+for name, m in models.items():
+    print(f"{name:20s} {walk_forward(m).round(3)}")
+```
+
+```text
+                       AUC    AP     log loss
+logistic regression  [0.847 0.224 0.144]
+random forest        [0.84  0.223 0.146]
+gradient boosting    [0.826 0.209 0.15 ]
+```
+
+It's basically a three-way tie, with logistic regression a nose ahead on every column. And 0.85 replaces the fantasy 0.91. (Average precision of 0.22 looks low, but the base rate is about 0.05, so it's several times better than guessing.)
+
+Why didn't boosting win, after its triumph in Section 15? With fewer than 300 failures, there isn't enough evidence to learn fancy interactions reliably. And underneath, this problem *is* mostly additive: more wear, more risk. Flexible models earn their flexibility when there's lots of data and real curviness. Here there's little of either.
+
+Next, the validation months, scored in dollars:
+
+```python
+train = df[df.month <= "2024-05"]
+valid = df[(df.month >= "2024-07") & (df.month <= "2024-11")]
+y = valid[target]
+for name, m in models.items():
+    p = m.fit(train[F], train[target]).predict_proba(valid[F])[:, 1]
+    visit = top_per_month(valid.month, p)
+    print(f"{name:20s} caught {y[visit].sum():2d} of {y.sum()}   cost per month ${cost(y, visit) / 5:,.0f}")
+```
+
+```text
+logistic regression  caught 27 of 69   cost per month $163,680
+random forest        caught 29 of 69   cost per month $160,160
+gradient boosting    caught 31 of 69   cost per month $156,640
+```
+
+Now boosting looks best, by four failures out of 69. Tempting! But the walk-forward test, with more failures in it, said the opposite, and four failures is well within luck. This is exactly the moment to follow the rule you wrote down earlier. Priya picks logistic regression: simplest, best log loss, easiest to explain to Jordan.
+
+> **Try It Yourself (4 mins):** (a) The first fold trains through 2022-12 and tests from 2023-02. What would go wrong if it tested from 2023-01? (b) Name one piece of evidence that would change Priya's mind and make boosting worth it.
+
+### 29. Step 5: Calibration, and a Better Question Than "Top 20"
+
+The plan is to visit when the risk is over 0.102, so the probabilities must mean what they say. She sorts the validation rows by predicted risk and compares claim with reality in five equal groups:
+
+```python
+import numpy as np
+from pumpdata import make_pumps
+from pumplib import NUM, CAT, P_STAR, prep, cost, top_per_month
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+df, _ = make_pumps()
+F, target = NUM + CAT, "fails_next_30d"
+train = df[df.month <= "2024-05"]
+valid = df[(df.month >= "2024-07") & (df.month <= "2024-11")]
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(train[F], train[target])
+p, y = model.predict_proba(valid[F])[:, 1], valid[target].to_numpy()
+
+order = np.argsort(p)
+for group in np.array_split(order, 5):
+    print(f"model said {p[group].mean():.3f}   really happened {y[group].mean():.3f}")
+```
+
+```text
+model said 0.002   really happened 0.000
+model said 0.008   really happened 0.013
+model said 0.021   really happened 0.021
+model said 0.052   really happened 0.054
+model said 0.211   really happened 0.200
+```
+
+That's very good. The riskiest fifth were given an average of 21% and failed 20% of the time. The safest fifth were given 0.2%, and none failed. No recalibration needed.
+
+Now, how many pumps should the crew visit? Twenty was a habit. The numbers have an opinion:
+
+```python
+for k in (0, 10, 20, 40, 80, 240):
+    visit = top_per_month(valid.month, p, k)
+    print(f"visit {k:3d} a month: caught {y[visit].sum():2d}, cost per month ${cost(y, visit) / 5:,.0f}")
+over = p > P_STAR
+print(f"visit everything above {P_STAR:.3f}: {over.sum() / 5:.0f} a month, caught {y[over].sum()}, cost per month ${cost(y, over) / 5:,.0f}")
+```
+
+```text
+visit   0 a month: caught  0, cost per month $193,200
+visit  10 a month: caught 15, cost per month $175,800
+visit  20 a month: caught 27, cost per month $163,680
+visit  40 a month: caught 41, cost per month $157,040
+visit  80 a month: caught 59, cost per month $161,360
+visit 240 a month: caught 69, cost per month $287,760
+visit everything above 0.102: 40 a month, caught 45, cost per month $150,180
+```
+
+![Cost per month against the number of pumps visited. The model's line dips lowest between about 35 and 65 visits; the highest-vibration line is above it from 30 visits on; a star marks the threshold plan at 40 visits and about 150 thousand dollars.](figures/cost-curve.svg)
+
+*Figure 12. Cost on the validation months. Visiting too few pumps wastes the model; visiting too many wastes the crew.*
+
+Look at the last line. The threshold plan averages 40 visits a month, the same as the "40 a month" row, yet catches 45 failures instead of 41 and costs \$7,000 less. Why? Because it isn't the *same* 40 every month. It sends the crew out more in bad months and less in quiet ones.
+
+Priya takes this to Jordan: "Can the crew flex between about 10 and 45 visits?" Jordan thinks so, if there's a week's notice. **That conversation is part of the model.** If the answer had been "20, no more," the right design would have been the top 20.
+
+They freeze the plan and write it down: logistic regression, these features, `alpha=10`, visit everything over 0.102. No more changes.
+
+> **Try It Yourself (4 mins):** Using the table, what does it cost per month to go from 20 to 40 visits, and how many more failures are caught over the five months? Why does visiting all 240 cost more than visiting nobody?
+
+### 30. Step 6: One Final Test, and a Model Card
+
+The choices are frozen, so Priya retrains on everything through November 2024 and opens the 2025 test set. Once.
+
+```python
+import numpy as np
+from pumpdata import make_pumps
+from pumplib import NUM, CAT, P_STAR, prep, cost, top_per_month
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
+from sklearn.pipeline import make_pipeline
+
+df, truth = make_pumps()
+F, target = NUM + CAT, "fails_next_30d"
+fit_on = df[df.month <= "2024-11"]                     # train + validation, now that choices are frozen
+is_test = (df.month >= "2025-01").to_numpy()
+test, y = df[is_test], df[is_test][target].to_numpy()
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(fit_on[F], fit_on[target])
+p = model.predict_proba(test[F])[:, 1]
+print(f"AUC {roc_auc_score(y, p):.3f}  average precision {average_precision_score(y, p):.3f}  "
+      f"base rate {y.mean():.3f}  Brier {brier_score_loss(y, p):.4f}  mean prediction {p.mean():.3f}")
+over = p > P_STAR                                      # the frozen plan
+def rule(col, k): return top_per_month(test.month, test[col].fillna(0), k)
+plans = {
+    "visit nobody": np.zeros(len(y), bool),
+    "20 highest vibration": rule("vibration_mm_s", 20),
+    "30 highest vibration": rule("vibration_mm_s", 30),
+    "30 longest since service": rule("months_since_service", 30),
+    "model's top 20": top_per_month(test.month, p, 20),
+    f"model, everything over {P_STAR:.3f}": over,
+}
+for name, v in plans.items():
+    print(f"{name:32s} visits/month {v.sum() / 12:4.1f}  caught {y[v].sum():3d} of {y.sum()}  cost/month ${cost(y, v) / 12:,.0f}")
+per_month = np.bincount(test.month.dt.month, weights=over)[1:].astype(int)
+print("model's visits, January to December:", per_month.tolist())
+```
+
+```text
+AUC 0.811  average precision 0.223  base rate 0.050  Brier 0.0428  mean prediction 0.046
+visit nobody                     visits/month  0.0  caught   0 of 144  cost/month $168,000
+20 highest vibration             visits/month 20.0  caught  36 of 144  cost/month $159,600
+30 highest vibration             visits/month 30.0  caught  46 of 144  cost/month $161,267
+30 longest since service         visits/month 30.0  caught  49 of 144  cost/month $159,067
+model's top 20                   visits/month 20.0  caught  50 of 144  cost/month $149,333
+model, everything over 0.102     visits/month 29.8  caught  75 of 144  cost/month $139,850
+model's visits, January to December: [10, 15, 18, 32, 33, 39, 42, 44, 38, 43, 29, 15]
+```
+
+AUC is 0.811, down from about 0.85 in validation. Some decline is normal: 2025 is a new year, and earlier scores helped pick the model. In dollars it holds up very well. The plan costs \$139,850 a month against \$168,000 for doing nothing and \$161,267 for the same number of visits chosen by vibration. It catches 75 of 144 failures. It also misses 69, nearly half. Say that out loud too, before somebody else does.
+
+Notice the visits by month: 10 in January, 44 in August. Nobody told the model about seasons, but pumps work harder in summer and wear faster.
+
+#### Is It Luck?
+
+One year is one roll of the dice. The **bootstrap** estimates how much the savings could wobble: resample the pumps with replacement 2,000 times and recompute. We resample whole pumps, since rows from the same pump aren't independent.
+
+```python
+pumps = test.pump_id.to_numpy()
+rows = {q: np.flatnonzero(pumps == q) for q in np.unique(pumps)}
+def saving(plan, other, reps=2000):
+    rng, out = np.random.default_rng(0), []
+    for _ in range(reps):                              # resample whole pumps, not rows
+        r = np.concatenate([rows[q] for q in rng.choice(list(rows), len(rows))])
+        out.append((cost(y[r], other[r]) - cost(y[r], plan[r])) / 12)
+    return np.mean(out), *np.percentile(out, [2.5, 97.5])
+for name in ("30 highest vibration", "30 longest since service"):
+    print("saving vs. {}: ${:,.0f} a month (95% interval ${:,.0f} to ${:,.0f})".format(name, *saving(over, plans[name])))
+```
+
+```text
+saving vs. 30 highest vibration: $21,368 a month (95% interval $13,539 to $29,501)
+saving vs. 30 longest since service: $19,026 a month (95% interval $9,997 to $27,950)
+```
+
+The savings against either simple rule are clearly above zero, probably somewhere from \$10,000 to \$30,000 a month. That's the honest way to say it: a range, not a brag. It covers luck in *which pumps* we happened to have. It doesn't cover the future being different.
+
+#### Opening the Envelope
+
+Now for the treat that only synthetic data allows. What would someone get who knew each pump's *true* failure probability?
+
+```python
+q = truth[is_test]
+print(f"perfect knowledge of the true risk: AUC {roc_auc_score(y, q):.3f}, catches {y[q > P_STAR].sum()}, cost/month ${cost(y, q > P_STAR) / 12:,.0f}")
+```
+
+```text
+perfect knowledge of the true risk: AUC 0.857, catches 84, cost/month $135,125
+```
+
+Perfect knowledge scores an AUC of only 0.857 and still misses 60 failures. The rest is pure chance, and no algorithm will ever find it. Our little logistic regression captured most of what was there to capture. When someone demands 99% on a problem like this, the correct reply is that the universe didn't put 99% in the data.
+
+#### Does It Work for Everyone?
+
+```python
+for col in ("pump_type", "supplier"):
+    for g, r in test.groupby(col).indices.items():
+        print(f"{col:9s} {g:12s} rows {len(r):4d}  AUC {roc_auc_score(y[r], p[r]):.2f}  said {p[r].mean():.3f}  happened {y[r].mean():.3f}")
+```
+
+```text
+pump_type booster      rows  984  AUC 0.77  said 0.044  happened 0.047
+pump_type centrifugal  rows 1104  AUC 0.85  said 0.049  happened 0.045
+pump_type submersible  rows  792  AUC 0.80  said 0.044  happened 0.061
+supplier  Arden        rows 1224  AUC 0.81  said 0.049  happened 0.048
+supplier  Brightwell   rows 1128  AUC 0.84  said 0.046  happened 0.046
+supplier  Corvane      rows  528  AUC 0.77  said 0.040  happened 0.062
+```
+
+Ranking is weaker for boosters and for supplier Corvane, and risk is understated for submersibles (said 4.4%, happened 6.1%) and Corvane (said 4.0%, happened 6.2%). The groups are small, so some of this is noise, but both belong in the monitoring plan. If the rows were people instead of pumps, this table would be the most important one in the project.
+
+#### A Confession About Difficulty
+
+This story has a happy ending partly because the generator was built so that sensors carry real information. Same utility, with failures that depend less on wear:
+
+```python
+weak, _ = make_pumps(signal=1.2)                       # same utility, noisier failures
+a, b = weak[weak.month <= "2024-11"], weak[weak.month >= "2025-01"]
+pw, yw = model.fit(a[F], a[target]).predict_proba(b[F])[:, 1], b[target].to_numpy()
+simple = top_per_month(b.month, b.vibration_mm_s.fillna(0), 30)
+print(f"weak signal: AUC {roc_auc_score(yw, pw):.3f}, model ${cost(yw, pw > P_STAR) / 12:,.0f}, "
+      f"30 highest vibration ${cost(yw, simple) / 12:,.0f}, nobody ${cost(yw, yw < 0) / 12:,.0f}")
+```
+
+```text
+weak signal: AUC 0.689, model $141,742, 30 highest vibration $156,400, nobody $147,000
+```
+
+The model still saves about \$5,000 a month over doing nothing, which might not pay for its own upkeep. Sorting by vibration now *loses* money. Same code, same effort, different world. You can't know which world you're in until you do the honest test, and "we tried, and it isn't worth it" is a perfectly professional result.
+
+#### The Model Card
+
+A **model card** is a one-page label for a model, an idea introduced by Margaret Mitchell and colleagues in 2019. Here's Priya's:
+
+| Field | Entry |
+| :--- | :--- |
+| **Name and version** | Cedar Hollow pump risk, v1.0, trained on data through 2024-11 |
+| **What it does** | Estimates each pump's chance of failing in the next 30 days |
+| **Intended use** | Choosing monthly inspection visits. A person makes the final list. |
+| **Not for** | Judging technicians, skipping safety inspections required by rules, pumps from new suppliers |
+| **Data** | 240 pumps, monthly records from 2022; synthetic |
+| **Model** | Logistic regression, `alpha=10`, 10 inputs with missing-value flags |
+| **Test (2025)** | AUC 0.811, average precision 0.223 (base rate 0.050), catches 75 of 144 failures with about 30 visits a month |
+| **Value** | About \$19,000 to \$21,000 a month better than simple rules (95% interval roughly \$10,000 to \$30,000), under the stated costs |
+| **Known weak spots** | Understates risk for submersibles and supplier Corvane; misses about half of failures |
+| **Watch** | Sensor units, missing rate, monthly calibration; review every quarter |
+| **Owner** | Priya; ask Jordan about costs |
+
+> **Try It Yourself (5 mins):** (a) Compute precision and recall for the threshold plan in 2025, using 29.8 visits a month. (b) A manager sees precision and says "most visits are wasted!" Write a two-sentence reply using the costs.
+
+### 31. Step 7: Ship It, Then Keep Watching
+
+Shipping here is refreshingly dull. On the first of each month a script reads the readings, scores 240 pumps, and emails a ranked list with the top reasons. No servers, no GPUs. **Batch scoring** like this covers a surprising share of real ML.
+
+Then the world changes. In April 2026, four stations get new vibration sensors, and the new ones report *inches per second* instead of millimeters per second. Nobody mentions it. (Nobody ever mentions it.) Every value from those stations is now 25.4 times too small.
+
+Failure labels take a month or more to arrive, so accuracy can't warn you quickly. Watch the inputs instead. The **population stability index** (PSI) compares the shape of a column now with its shape in training:
+
+```python
+import numpy as np
+from pumpdata import make_pumps
+from pumplib import NUM, CAT, prep
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+from sklearn.pipeline import make_pipeline
+
+def psi(ref, new, bins=10):
+    """Population stability index: 0 = same shape; bigger = more drift."""
+    ref, new = ref[~np.isnan(ref)], new[~np.isnan(new)]
+    edges = np.quantile(ref, np.linspace(0, 1, bins + 1)[1:-1])
+    share = lambda v: np.bincount(np.searchsorted(edges, v), minlength=bins) / len(v) + 1e-4
+    a, b = share(ref), share(new)
+    return ((b - a) * np.log(b / a)).sum()
+
+df, _ = make_pumps(months=54)                          # six extra months: 2026-01 to 2026-06
+F, target = NUM + CAT, "fails_next_30d"
+fit_on = df[df.month <= "2025-11"]
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(fit_on[F], fit_on[target])
+
+live = df[df.month >= "2026-01"].copy()
+swapped = live.station.isin(["S02", "S05", "S07", "S11"]) & (live.month >= "2026-04")
+live.loc[swapped, "vibration_mm_s"] /= 25.4            # new sensors report inches per second
+```
+
+```python
+for month, d in live.groupby("month"):
+    same = fit_on[fit_on.month.dt.month == month.month]          # the same month in earlier years
+    drift = lambda col, ref: psi(ref[col].to_numpy(), d[col].to_numpy())
+    print(f"{month}  vibration {drift('vibration_mm_s', fit_on):.2f}  motor temp {drift('motor_temp_c', fit_on):.2f}"
+          f"  (vs. same month: {drift('motor_temp_c', same):.2f})  mean prediction {model.predict_proba(d[F])[:, 1].mean():.3f}")
+```
+
+```text
+2026-01  vibration 0.05  motor temp 1.58  (vs. same month: 0.09)  mean prediction 0.036
+2026-02  vibration 0.01  motor temp 0.97  (vs. same month: 0.05)  mean prediction 0.036
+2026-03  vibration 0.03  motor temp 0.45  (vs. same month: 0.07)  mean prediction 0.039
+2026-04  vibration 0.45  motor temp 0.19  (vs. same month: 0.02)  mean prediction 0.043
+2026-05  vibration 0.51  motor temp 0.61  (vs. same month: 0.05)  mean prediction 0.052
+2026-06  vibration 0.46  motor temp 1.42  (vs. same month: 0.03)  mean prediction 0.050
+```
+
+A common rule of thumb reads PSI below 0.1 as stable and above 0.25 as worth investigating. Vibration jumps from 0.03 to 0.45 in April. Caught it!
+
+But look at motor temperature: 1.58 in January, and nothing is wrong. It's *winter*. One month was compared with all months. Compare January with earlier Januaries and it drops to 0.09. **An alarm that cries wolf gets muted**, so compare like with like. Notice also that the average prediction barely moved. If that had been the only monitor, no one would have known.
+
+![Line chart of PSI for January to June 2026. Motor temperature stays below 0.1. Vibration jumps from near zero to above 0.4 in April, when new sensors were installed, and stays there.](figures/drift.svg)
+
+*Figure 13. Drift by month, each compared fairly. The solid line with circles is vibration.*
+
+A cheaper check would have caught it on day one, with no statistics at all:
+
+```python
+q = live[live.month >= "2026-04"]
+broken = roc_auc_score(q[target], model.predict_proba(q[F])[:, 1])
+fixed = q.copy()
+fixed.loc[swapped[q.index], "vibration_mm_s"] *= 25.4
+print(f"AUC April-June, wrong units: {broken:.3f}   units fixed: {roc_auc_score(q[target], model.predict_proba(fixed[F])[:, 1]):.3f}")
+def check(d):
+    bad = d.vibration_mm_s.dropna()
+    bad = bad[(bad < 0.3) | (bad > 25)]
+    return f"{len(bad)} readings outside 0.3-25 mm/s" if len(bad) else "ok"
+print("March:", check(live[live.month == "2026-03"]), "| April:", check(live[live.month == "2026-04"]))
+```
+
+```text
+AUC April-June, wrong units: 0.864   units fixed: 0.896
+March: ok | April: 65 readings outside 0.3-25 mm/s
+```
+
+A **range check**: vibration must be between 0.3 and 25 mm/s. The damage had been moderate, with AUC falling from 0.896 to 0.864, because the other sensors covered for the broken one. Quiet damage is the worst kind. It can go on for a year.
+
+#### The Monthly Checklist
+
+| Check | Act when | Done? |
+| :--- | :--- | :--- |
+| All 240 pumps present, columns and units as expected | Any mismatch: stop, don't score | |
+| Missing rate by pump type | Doubles | |
+| PSI against the same months in past years | Above 0.25 | |
+| Number of pumps over the threshold | Outside 5 to 60 | |
+| Last month's failures: predicted vs. happened | Off by a third, two months running | |
+| Jordan's crew: did the visits find anything? | Always ask | |
+
+One subtle trap remains. Once the model works, it changes its own data. Visited pumps get fixed and *don't* fail, so next year's training data says that high-risk pumps are fine. This is a **feedback loop**. Record which pumps were visited and what was found, and consider visiting a few at random each month so there's always an unbiased sample.
+
+> **Try It Yourself (5 mins):** (a) Write a range check for `flow_ratio`, the actual flow divided by the rated flow. (b) After a successful year, failures fall by half. Name two very different explanations, and one piece of evidence that would tell them apart.
