@@ -17,7 +17,8 @@ def rmse(degree, model):
     return err(x_tr, y_tr), err(x_te, y_te)
 
 for d in (1, 3, 6, 12):
-    print(f"degree {d:2d}: train {rmse(d, LinearRegression())[0]:.3f}  test {rmse(d, LinearRegression())[1]:.3f}")
+    tr, te = rmse(d, LinearRegression())
+    print(f"degree {d:2d}: train {tr:.3f}  test {te:.3f}")
 # %%
 for alpha in (1e-6, 1e-3, 0.1, 10, 1000):
     tr, te = rmse(12, Ridge(alpha=alpha))

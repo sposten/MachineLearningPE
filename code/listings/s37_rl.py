@@ -1,7 +1,7 @@
 # %%
 import numpy as np
 SLIP, GOAL, PIT, SHAPE = 0.1, (0, 3), (1, 3), (3, 4)      # 3 rows, 4 columns
-MOVES = [(-1, 0), (1, 0), (0, -1), (0, 1)]; ARROW = "^v<>"
+MOVES = [(-1, 0), (1, 0), (0, -1), (0, 1)]; ARROW = "↑↓←→"
 rng = np.random.default_rng(0)
 
 def step(s, a):
@@ -23,5 +23,6 @@ for episode in range(5000):
         Q[s] += 0.1 * (target - Q[s])[a] * np.eye(4)[a]                         # nudge one entry
         s = s2
 for r in range(3):
-    print(" ".join("G" if (r, c) == GOAL else "X" if (r, c) == PIT else ARROW[Q[r, c].argmax()] for c in range(4)))
+    row = [ARROW[Q[r, c].argmax()] for c in range(4)]
+    print(*["G" if (r, c) == GOAL else "X" if (r, c) == PIT else row[c] for c in range(4)])
 print("value of the start square:", Q[2, 0].max().round(2))

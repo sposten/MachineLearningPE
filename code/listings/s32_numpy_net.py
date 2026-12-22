@@ -5,8 +5,10 @@ class Net:
     """One hidden layer, ReLU, softmax output, cross-entropy loss."""
     def __init__(self, d_in, d_hidden, d_out, seed=0):
         rng = np.random.default_rng(seed)
-        self.p = {"W1": rng.normal(0, np.sqrt(2 / d_in), (d_in, d_hidden)), "b1": np.zeros(d_hidden),
-                  "W2": rng.normal(0, np.sqrt(1 / d_hidden), (d_hidden, d_out)), "b2": np.zeros(d_out)}
+        self.p = {"W1": rng.normal(0, np.sqrt(2 / d_in), (d_in, d_hidden)),
+                  "b1": np.zeros(d_hidden),
+                  "W2": rng.normal(0, np.sqrt(1 / d_hidden), (d_hidden, d_out)),
+                  "b2": np.zeros(d_out)}
 
     def forward(self, X):
         p = self.p
@@ -63,6 +65,7 @@ for epoch in range(1, 61):
             net.p[name] -= 0.2 * grad
     if epoch in (1, 5, 20, 60):
         acc = (net.forward(Xva).argmax(axis=1) == yva).mean()
-        print(f"epoch {epoch:2d}: train loss {net.loss(Xtr, ytr):.3f}  validation loss {net.loss(Xva, yva):.3f}  accuracy {acc:.3f}")
+        print(f"epoch {epoch:2d}: train loss {net.loss(Xtr, ytr):.3f}  "
+              f"validation loss {net.loss(Xva, yva):.3f}  accuracy {acc:.3f}")
 # %%
 print("test accuracy:", (net.forward(Xte).argmax(axis=1) == yte).mean().round(3))

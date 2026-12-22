@@ -18,12 +18,14 @@ def walk_forward(model, features=F):
     for upto, start, end in folds:
         a, b = df[df.month <= upto], df[(df.month >= start) & (df.month <= end)]
         p = model.fit(a[features], a[target]).predict_proba(b[features])[:, 1]
-        out.append([roc_auc_score(b[target], p), average_precision_score(b[target], p), log_loss(b[target], p)])
+        y = b[target]
+        out.append([roc_auc_score(y, p), average_precision_score(y, p), log_loss(y, p)])
     return np.mean(out, axis=0)
 
 models = {
     "logistic regression": make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)),
-    "random forest": make_pipeline(prep(), RandomForestClassifier(400, min_samples_leaf=20, n_jobs=4, random_state=0)),
+    "random forest": make_pipeline(prep(), RandomForestClassifier(
+        400, min_samples_leaf=20, n_jobs=4, random_state=0)),
     "gradient boosting": make_pipeline(prep(), HistGradientBoostingClassifier(
         learning_rate=0.05, max_iter=80, max_leaf_nodes=6, min_samples_leaf=60, random_state=0)),
 }
@@ -37,4 +39,5 @@ y = valid[target]
 for name, m in models.items():
     p = m.fit(train[F], train[target]).predict_proba(valid[F])[:, 1]
     visit = top_per_month(valid.month, p)
-    print(f"{name:20s} caught {y[visit].sum():2d} of {y.sum()}   cost per month ${cost(y, visit) / 5:,.0f}")
+    print(f"{name:20s} caught {y[visit].sum():2d} of {y.sum()}   "
+          f"cost per month ${cost(y, visit) / 5:,.0f}")

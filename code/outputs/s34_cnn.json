@@ -1,5 +1,5 @@
 [
  "[[3. 3. 0.]\n [3. 3. 0.]\n [3. 3. 0.]]",
  "mlp: 6385 parameters, validation 0.969, shifted one pixel 0.478\ncnn: 6090 parameters, validation 0.979, shifted one pixel 0.752\nSVM: validation 0.977, shifted one pixel 0.510",
- "CNN test accuracy 0.969: 11 wrong of 360\nmistakes (truth -> guess): ['8->1', '4->9', '3->7', '4->1', '9->3', '8->6', '6->1', '4->9', '2->1', '9->1', '8->1']"
+ "CNN test accuracy 0.969: 11 wrong of 360\nmistakes (truth -> guess): 8->1 4->9 3->7 4->1 9->3 8->6 6->1 4->9 2->1 9->1 8->1"
 ]

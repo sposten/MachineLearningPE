@@ -16,14 +16,17 @@ probs = {"naive Bayes": nb.predict_proba(Xte)[:, 1],
          "naive Bayes, calibrated": fixed.predict_proba(Xte)[:, 1],
          "always say base rate": np.full(len(yte), ytr.mean())}
 for name, p in probs.items():
-    print(f"{name:24s} AUC {roc_auc_score(yte, p):.3f}  Brier {brier_score_loss(yte, p):.3f}  log loss {log_loss(yte, p):.3f}")
+    print(f"{name:24s} AUC {roc_auc_score(yte, p):.3f}  "
+          f"Brier {brier_score_loss(yte, p):.3f}  log loss {log_loss(yte, p):.3f}")
 # %%
 said = probs["naive Bayes"]
 band = said > 0.95
-print(f"when it said >95%: average claim {said[band].mean():.3f}, actually happened {yte[band].mean():.3f}")
+print(f"when it said >95%: average claim {said[band].mean():.3f}, "
+      f"actually happened {yte[band].mean():.3f}")
 # %%
 base = LogisticRegression().fit(Xtr, ytr)
 heavy = LogisticRegression(class_weight="balanced").fit(Xtr, ytr)
 for name, m in [("plain", base), ("class_weight=balanced", heavy)]:
     p = m.predict_proba(Xte)[:, 1]
-    print(f"{name:22s} AUC {roc_auc_score(yte, p):.3f}  average claim {p.mean():.3f}  true rate {yte.mean():.3f}")
+    print(f"{name:22s} AUC {roc_auc_score(yte, p):.3f}  "
+          f"average claim {p.mean():.3f}  true rate {yte.mean():.3f}")

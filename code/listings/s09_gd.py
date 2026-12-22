@@ -37,5 +37,6 @@ def fit(F, lr, steps):
 
 best = fit((X - X.mean(0)) / X.std(0), 0.1, 200)
 print(f"scaled,   200 steps:   MSE {best:.1f}")
-print(f"unscaled, 200 steps:   MSE {fit(X, 3e-5, 200):.1f}   (3e-5 is about the largest stable rate)")
+# 3e-5 is about the largest rate that stays stable without scaling
+print(f"unscaled, 200 steps:   MSE {fit(X, 3e-5, 200):.1f}")
 print(f"unscaled, 20000 steps: MSE {fit(X, 3e-5, 20000):.1f}")

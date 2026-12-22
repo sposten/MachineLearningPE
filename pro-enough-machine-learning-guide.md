@@ -119,6 +119,8 @@ A **notebook** (Jupyter) is great for exploring because you can see each step. I
 > [!NOTE]
 > **Older tutorials will show `LogisticRegression(C=...)`.** As of scikit-learn 1.10, `C` is deprecated in favor of `alpha`, where `alpha = 1 / C`. Bigger `alpha` means more restraint, the same direction as every other scikit-learn model. The old name still works with a warning and is scheduled to go away in 1.14. On an older version, use `C=1/alpha`.
 
+Within a section, each listing carries on from the one before it, like cells in a notebook. Every listing is also a file in the `code/listings/` folder of this guide's repository, and `python code/run_listings.py s08` runs the ones for Section 8.
+
 #### Your First Model
 
 scikit-learn ships with a small dataset of handwritten digits, each an 8-by-8 grid of gray levels. (It comes from the UCI Machine Learning Repository, created by E. Alpaydin and C. Kaynak and licensed CC BY 4.0.) Let's read some handwriting:
@@ -508,13 +510,14 @@ def fit(F, lr, steps):
 
 best = fit((X - X.mean(0)) / X.std(0), 0.1, 200)
 print(f"scaled,   200 steps:   MSE {best:.1f}")
-print(f"unscaled, 200 steps:   MSE {fit(X, 3e-5, 200):.1f}   (3e-5 is about the largest stable rate)")
+# 3e-5 is about the largest rate that stays stable without scaling
+print(f"unscaled, 200 steps:   MSE {fit(X, 3e-5, 200):.1f}")
 print(f"unscaled, 20000 steps: MSE {fit(X, 3e-5, 20000):.1f}")
 ```
 
 ```text
 scaled,   200 steps:   MSE 391.4
-unscaled, 200 steps:   MSE 521.5   (3e-5 is about the largest stable rate)
+unscaled, 200 steps:   MSE 521.5
 unscaled, 20000 steps: MSE 497.5
 ```
 
@@ -646,7 +649,8 @@ def rmse(degree, model):
     return err(x_tr, y_tr), err(x_te, y_te)
 
 for d in (1, 3, 6, 12):
-    print(f"degree {d:2d}: train {rmse(d, LinearRegression())[0]:.3f}  test {rmse(d, LinearRegression())[1]:.3f}")
+    tr, te = rmse(d, LinearRegression())
+    print(f"degree {d:2d}: train {tr:.3f}  test {te:.3f}")
 ```
 
 ```text
@@ -913,7 +917,8 @@ X, y = make_moons(1000, noise=0.3, random_state=0)
 Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0)
 for name, m in [("tree, no limit ", DecisionTreeClassifier(random_state=0)),
                 ("tree, depth 4  ", DecisionTreeClassifier(max_depth=4, random_state=0)),
-                ("forest, 300    ", RandomForestClassifier(300, min_samples_leaf=5, oob_score=True, random_state=0))]:
+                ("forest, 300    ", RandomForestClassifier(
+                    300, min_samples_leaf=5, oob_score=True, random_state=0))]:
     m.fit(Xtr, ytr)
     print(name, f"train {m.score(Xtr, ytr):.3f}  test {m.score(Xte, yte):.3f}")
 print(f"forest's own out-of-bag estimate: {m.oob_score_:.3f}")
@@ -1180,7 +1185,8 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 y     = np.array([1,    0,    1,    0,    0,    1,    0,    0])
 score = np.array([0.90, 0.80, 0.70, 0.55, 0.40, 0.35, 0.20, 0.10])
 pairs = [(p > n) + 0.5 * (p == n) for p in score[y == 1] for n in score[y == 0]]
-print("AUC by counting pairs:", round(np.mean(pairs), 3), " sklearn:", round(roc_auc_score(y, score), 3))
+print("AUC by counting pairs:", round(np.mean(pairs), 3),
+      " sklearn:", round(roc_auc_score(y, score), 3))
 print("average precision:", round(average_precision_score(y, score), 3))
 ```
 
@@ -1200,7 +1206,8 @@ rng = np.random.default_rng(0)
 for rate in (0.5, 0.05, 0.005):
     y = (rng.random(200_000) < rate).astype(int)
     s = rng.normal(1.5 * y, 1)                             # same separation every time
-    print(f"positives {rate:5.1%}: ROC AUC {roc_auc_score(y, s):.3f}   average precision {average_precision_score(y, s):.3f}")
+    print(f"positives {rate:5.1%}: ROC AUC {roc_auc_score(y, s):.3f}   "
+          f"average precision {average_precision_score(y, s):.3f}")
 ```
 
 ```text
@@ -1268,7 +1275,8 @@ probs = {"naive Bayes": nb.predict_proba(Xte)[:, 1],
          "naive Bayes, calibrated": fixed.predict_proba(Xte)[:, 1],
          "always say base rate": np.full(len(yte), ytr.mean())}
 for name, p in probs.items():
-    print(f"{name:24s} AUC {roc_auc_score(yte, p):.3f}  Brier {brier_score_loss(yte, p):.3f}  log loss {log_loss(yte, p):.3f}")
+    print(f"{name:24s} AUC {roc_auc_score(yte, p):.3f}  "
+          f"Brier {brier_score_loss(yte, p):.3f}  log loss {log_loss(yte, p):.3f}")
 ```
 
 ```text
@@ -1280,7 +1288,8 @@ always say base rate     AUC 0.500  Brier 0.161  log loss 0.503
 ```python
 said = probs["naive Bayes"]
 band = said > 0.95
-print(f"when it said >95%: average claim {said[band].mean():.3f}, actually happened {yte[band].mean():.3f}")
+print(f"when it said >95%: average claim {said[band].mean():.3f}, "
+      f"actually happened {yte[band].mean():.3f}")
 ```
 
 ```text
@@ -1308,7 +1317,8 @@ base = LogisticRegression().fit(Xtr, ytr)
 heavy = LogisticRegression(class_weight="balanced").fit(Xtr, ytr)
 for name, m in [("plain", base), ("class_weight=balanced", heavy)]:
     p = m.predict_proba(Xte)[:, 1]
-    print(f"{name:22s} AUC {roc_auc_score(yte, p):.3f}  average claim {p.mean():.3f}  true rate {yte.mean():.3f}")
+    print(f"{name:22s} AUC {roc_auc_score(yte, p):.3f}  "
+          f"average claim {p.mean():.3f}  true rate {yte.mean():.3f}")
 ```
 
 ```text
@@ -1385,7 +1395,8 @@ search = RandomizedSearchCV(
     n_iter=25, scoring="neg_log_loss", random_state=0,
     cv=StratifiedKFold(5, shuffle=True, random_state=0)).fit(Xtr, ytr)
 print({k: round(float(v), 3) for k, v in search.best_params_.items()})
-print("best CV log loss:", round(-search.best_score_, 3), " held-out log loss:", round(-search.score(Xte, yte), 3))
+print("best CV log loss:", round(-search.best_score_, 3),
+      " held-out log loss:", round(-search.score(Xte, yte), 3))
 ```
 
 ```text
@@ -1398,7 +1409,7 @@ The best cross-validated log loss was 0.091, but on held-out data it was 0.144. 
 ```python
 rng = np.random.default_rng(0)
 truth = rng.integers(0, 2, 200)
-scores = [(rng.integers(0, 2, 200) == truth).mean() for _ in range(500)]     # 500 coin-flip "models"
+scores = [(rng.integers(0, 2, 200) == truth).mean() for _ in range(500)]   # coin-flip "models"
 print(f"best of 500 random guessers: {max(scores):.3f}")
 ```
 
@@ -1437,13 +1448,14 @@ def kmeans(X, k, steps=20, seed=0):
     rng = np.random.default_rng(seed)
     centers = X[rng.choice(len(X), k, replace=False)]
     for _ in range(steps):
-        label = ((X[:, None] - centers) ** 2).sum(axis=2).argmin(axis=1)          # join nearest center
-        centers = np.array([X[label == j].mean(axis=0) for j in range(k)])        # move to the middle
+        label = ((X[:, None] - centers) ** 2).sum(axis=2).argmin(axis=1)    # join nearest
+        centers = np.array([X[label == j].mean(axis=0) for j in range(k)])  # recenter
     return label, centers
 
 X, true = make_blobs(300, centers=[[0, 0], [5, 1], [2, 5]], random_state=0)
 label, centers = kmeans(X, 3)
-print("centers:", centers.round(1).tolist(), " match with truth:", round(adjusted_rand_score(true, label), 3))
+print("centers:", centers.round(1).tolist(),
+      " match with truth:", round(adjusted_rand_score(true, label), 3))
 ```
 
 ```text
@@ -1476,8 +1488,10 @@ k-means assumes round groups of similar size. **DBSCAN** instead grows groups th
 
 ```python
 M, t = make_moons(400, noise=0.06, random_state=0)
-print("moons, k-means:", round(adjusted_rand_score(t, KMeans(2, n_init=10, random_state=0).fit_predict(M)), 2),
-      " DBSCAN:", round(adjusted_rand_score(t, DBSCAN(eps=0.2).fit_predict(M)), 2))
+km = KMeans(2, n_init=10, random_state=0).fit_predict(M)
+db = DBSCAN(eps=0.2).fit_predict(M)
+print("moons, k-means:", round(adjusted_rand_score(t, km), 2),
+      " DBSCAN:", round(adjusted_rand_score(t, db), 2))
 ```
 
 ```text
@@ -1512,7 +1526,8 @@ Xc = X - X.mean(axis=0)
 U, S, Vt = np.linalg.svd(Xc, full_matrices=False)
 share = S**2 / (S**2).sum()
 print("first five components explain:", share[:5].round(3))
-print("components for 90% of the variance:", int(np.searchsorted(share.cumsum(), 0.90)) + 1, "of 64")
+print("components for 90% of the variance:",
+      int(np.searchsorted(share.cumsum(), 0.90)) + 1, "of 64")
 
 from sklearn.decomposition import PCA
 print("sklearn agrees:", np.allclose(PCA(5).fit(X).explained_variance_ratio_, share[:5]))
@@ -1550,7 +1565,8 @@ from sklearn.metrics import silhouette_score
 for perp in (5, 30):
     Z = TSNE(perplexity=perp, random_state=0).fit_transform(noise)
     lab = KMeans(6, n_init=10, random_state=0).fit_predict(Z)
-    print(f"perplexity {perp}: silhouette of 6 'clusters' in the picture {silhouette_score(Z, lab):.2f}, "
+    print(f"perplexity {perp}: silhouette of 6 'clusters' "
+          f"in the picture {silhouette_score(Z, lab):.2f}, "
           f"in the real data {silhouette_score(noise, lab):.2f}")
 ```
 
@@ -1578,7 +1594,8 @@ rng = np.random.default_rng(0)
 normal = rng.normal([50, 3], [4, 0.4], (500, 2))                 # temperature, vibration
 odd = np.array([[50, 6.0], [75, 3.0], [58, 2.0]])
 det = IsolationForest(contamination=0.01, random_state=0).fit(normal)
-print("odd readings (-1 = anomaly):", det.predict(odd), " flagged among normal:", int((det.predict(normal) == -1).sum()))
+print("odd readings (-1 = anomaly):", det.predict(odd),
+      " flagged among normal:", int((det.predict(normal) == -1).sum()))
 z = np.abs((odd - normal.mean(axis=0)) / normal.std(axis=0))
 print("largest z-score of each odd reading:", z.max(axis=1).round(1))
 ```
@@ -1602,13 +1619,16 @@ true = rng.normal(size=(users, k)) @ rng.normal(size=(items, k)).T
 seen = rng.random((users, items)) < 0.35                          # we only see 35% of ratings
 obs = true + rng.normal(0, 0.3, true.shape)
 P, Q = rng.normal(0, 0.1, (users, k)), rng.normal(0, 0.1, (items, k))
-for _ in range(20):                                               # alternate: solve users, then items
+for _ in range(20):                                # alternate: solve users, then items
     for u in range(users):
-        A = Q[seen[u]]; P[u] = np.linalg.solve(A.T @ A + 0.3 * np.eye(k), A.T @ obs[u, seen[u]])
+        A = Q[seen[u]]
+        P[u] = np.linalg.solve(A.T @ A + 0.3 * np.eye(k), A.T @ obs[u, seen[u]])
     for i in range(items):
-        A = P[seen[:, i]]; Q[i] = np.linalg.solve(A.T @ A + 0.3 * np.eye(k), A.T @ obs[seen[:, i], i])
+        A = P[seen[:, i]]
+        Q[i] = np.linalg.solve(A.T @ A + 0.3 * np.eye(k), A.T @ obs[seen[:, i], i])
 rmse = lambda e: np.sqrt((e**2).mean())
-print(f"unseen ratings: RMSE {rmse((P @ Q.T - true)[~seen]):.2f}, guessing the average {rmse((obs[seen].mean() - true)[~seen]):.2f}")
+print(f"unseen ratings: RMSE {rmse((P @ Q.T - true)[~seen]):.2f}, "
+      f"guessing the average {rmse((obs[seen].mean() - true)[~seen]):.2f}")
 ```
 
 ```text
@@ -1631,7 +1651,8 @@ naive = np.repeat(train[-1], 12)
 seasonal = train[-12:]                                            # same month last year
 A = lambda t: np.column_stack([np.ones(len(t)), t, np.sin(2*np.pi*t/12), np.cos(2*np.pi*t/12)])
 linear = A(t[108:]) @ np.linalg.lstsq(A(t[:108]), train, rcond=None)[0]
-for name, f in [("last value", naive), ("same month last year", seasonal), ("trend + season", linear)]:
+for name, f in [("last value", naive), ("same month last year", seasonal),
+                ("trend + season", linear)]:
     print(f"{name:22s} MAE {np.abs(f - test).mean():.1f}")
 ```
 
@@ -1687,7 +1708,8 @@ from pumpdata import make_pumps
 df, _ = make_pumps()                     # the second item is the hidden truth; hands off
 hours = [c for c in df.columns if c.startswith("service_hours")]      # Section 27 looks at these
 df = df.drop(columns=hours)
-print(df.shape, "| pumps:", df.pump_id.nunique(), "| months:", df.month.min(), "to", df.month.max())
+print(df.shape, "| pumps:", df.pump_id.nunique(),
+      "| months:", df.month.min(), "to", df.month.max())
 print(df.iloc[240 * 30 + 5].to_string())
 ```
 
@@ -1711,7 +1733,8 @@ fails_next_30d                    0
 Four years of monthly records with 13 columns. Now the basic questions: how rare is a failure, what's missing, and does anything jump out?
 
 ```python
-print("failure rate:", round(df.fails_next_30d.mean(), 4), "| per month:", round(df.groupby("month").fails_next_30d.sum().mean(), 1))
+print("failure rate:", round(df.fails_next_30d.mean(), 4),
+      "| per month:", round(df.groupby("month").fails_next_30d.sum().mean(), 1))
 print("missing vibration by type:")
 print(df.vibration_mm_s.isna().groupby(df.pump_type).mean().round(3).to_string())
 print("failure rate by supplier:")
@@ -1762,7 +1785,30 @@ The test set is 2025. Nobody looks at it until Section 30.
 
 ### 26. Step 2: A Baseline Jordan Would Believe
 
-Before a model, Priya tries the spreadsheet test: sort by one column, visit the top 20.
+Priya writes two small helpers first, because everything from here on is scored with them. One turns a list of visits into dollars; the other picks the top $k$ pumps each month. They live in `code/listings/pumplib.py`, next to the preprocessing from Section 16 (`prep`) and the lists of columns (`NUM` and `CAT`):
+
+```python
+VISIT, PLANNED, EMERGENCY = 900, 3000, 14000        # dollars
+WORKS = 0.8                                         # share of failures a visit prevents
+
+def cost(y, visit):
+    """Dollars spent on these pump-months, on average, if we visit where visit is True."""
+    y, visit = np.asarray(y, bool), np.asarray(visit, bool)
+    visited_fail = WORKS * PLANNED + (1 - WORKS) * EMERGENCY
+    return visit.sum() * VISIT + (y & visit).sum() * visited_fail + (y & ~visit).sum() * EMERGENCY
+
+
+def top_per_month(months, score, k=20):
+    """True for the k highest scores within each month."""
+    months, score = np.asarray(months.astype(str)), np.asarray(score)
+    pick = np.zeros(len(score), bool)
+    for m in np.unique(months):
+        rows = np.flatnonzero(months == m)
+        pick[rows[np.argsort(-score[rows], kind="stable")[:k]]] = True
+    return pick
+```
+
+Before any model, she tries the spreadsheet test: sort by one column, visit the top 20.
 
 ```python
 from pumpdata import make_pumps
@@ -1781,7 +1827,8 @@ rules = {
     "20 highest vibration":       top_per_month(valid.month, valid.vibration_mm_s.fillna(0)),
 }
 for name, visit in rules.items():
-    print(f"{name:26s} caught {y[visit].sum():2d} of {y.sum()}   cost per month ${cost(y, visit) / 5:,.0f}")
+    print(f"{name:26s} caught {y[visit].sum():2d} of {y.sum()}   "
+          f"cost per month ${cost(y, visit) / 5:,.0f}")
 ```
 
 ```text
@@ -1817,13 +1864,17 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 
 df, _ = make_pumps()
+target = "fails_next_30d"
+def auc(model, rows, cols):
+    return roc_auc_score(rows[target], model.predict_proba(rows[cols])[:, 1])
+
 history = df[df.month <= "2024-11"]
 first = NUM[:-1] + ["service_hours_qtr"]           # everything the export gave us
 A, B = train_test_split(history, test_size=0.25, random_state=0)
 gb = make_pipeline(prep(first), HistGradientBoostingClassifier(
     learning_rate=0.05, max_iter=150, max_leaf_nodes=8, random_state=0))
 gb.fit(A[first + CAT], A.fails_next_30d)
-print("AUC:", round(roc_auc_score(B.fails_next_30d, gb.predict_proba(B[first + CAT])[:, 1]), 3))
+print("AUC:", round(auc(gb, B, first + CAT), 3))
 ```
 
 ```text
@@ -1852,7 +1903,8 @@ One column does about twice the work of the next, and it isn't a sensor. So she 
 ```python
 pump = df[df.pump_id == df[(df.fails_next_30d == 1) & (df.month == "2023-04")].pump_id.iloc[0]]
 print(pump[(pump.month >= "2023-03") & (pump.month <= "2023-07")][
-    ["month", "fails_next_30d", "service_hours_qtr", "service_hours_trailing90"]].to_string(index=False))
+    ["month", "fails_next_30d", "service_hours_qtr", "service_hours_trailing90"]
+    ].to_string(index=False))
 ```
 
 ```text
@@ -1871,8 +1923,9 @@ Because the export was pulled *later*. "This quarter's hours" is a running total
 ```python
 pos = history.month.dt.month % 3                   # 1 = first month of a quarter, 0 = last
 for p, label in [(1, "first month of quarter"), (2, "second month"), (0, "last month")]:
-    m = pos == p
-    print(f"{label:24s} AUC of service_hours_qtr alone: {roc_auc_score(history.fails_next_30d[m], history.service_hours_qtr[m]):.3f}")
+    h = history[pos == p]
+    print(f"{label:24s} AUC of service_hours_qtr alone: "
+          f"{roc_auc_score(h[target], h.service_hours_qtr):.3f}")
 ```
 
 ```text
@@ -1894,17 +1947,18 @@ Surely a proper split by date would have caught this? Let's see:
 ```python
 fixed = NUM + CAT                                  # same model, trailing hours instead
 gb2 = make_pipeline(prep(NUM), gb[-1]).fit(A[fixed], A.fails_next_30d)
-print("without the leak, same random split:", round(roc_auc_score(B.fails_next_30d, gb2.predict_proba(B[fixed])[:, 1]), 3))
+print("without the leak, same random split:", round(auc(gb2, B, fixed), 3))
 old, new = history[history.month <= "2024-05"], history[history.month >= "2024-07"]
 for name, cols, num in [("leaky", first + CAT, first), ("clean", fixed, NUM)]:
     m = make_pipeline(prep(num), gb[-1]).fit(old[cols], old.fails_next_30d)
-    print(f"{name}, tested on later months: {roc_auc_score(new.fails_next_30d, m.predict_proba(new[cols])[:, 1]):.3f}")
-live = new.assign(service_hours_qtr=new.service_hours_qtr_live)     # what the crew's screen shows on scoring day
+    print(f"{name}, tested on later months: {auc(m, new, cols):.3f}")
+# What the crew's screen would really have shown on scoring day:
+live = new.assign(service_hours_qtr=new.service_hours_qtr_live)
 m = make_pipeline(prep(first), gb[-1]).fit(old[first + CAT], old.fails_next_30d)
-q = m.predict_proba(live[first + CAT])[:, 1]
-print(f"leaky, scored with live values: {roc_auc_score(new.fails_next_30d, q):.3f}, "
-      f"average risk claimed {q.mean():.3f}, really happened {new.fails_next_30d.mean():.3f}")
-print("failures it would have flagged (risk over 0.102):", int(new.fails_next_30d[q > 0.102].sum()), "of", int(new.fails_next_30d.sum()))
+q, y = m.predict_proba(live[first + CAT])[:, 1], new[target]
+print(f"leaky, scored with live values: {auc(m, live, first + CAT):.3f}, "
+      f"average risk claimed {q.mean():.3f}, really happened {y.mean():.3f}")
+print("failures it would have flagged (risk over 0.102):", y[q > 0.102].sum(), "of", y.sum())
 ```
 
 ```text
@@ -1950,12 +2004,14 @@ def walk_forward(model, features=F):
     for upto, start, end in folds:
         a, b = df[df.month <= upto], df[(df.month >= start) & (df.month <= end)]
         p = model.fit(a[features], a[target]).predict_proba(b[features])[:, 1]
-        out.append([roc_auc_score(b[target], p), average_precision_score(b[target], p), log_loss(b[target], p)])
+        y = b[target]
+        out.append([roc_auc_score(y, p), average_precision_score(y, p), log_loss(y, p)])
     return np.mean(out, axis=0)
 
 models = {
     "logistic regression": make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)),
-    "random forest": make_pipeline(prep(), RandomForestClassifier(400, min_samples_leaf=20, n_jobs=4, random_state=0)),
+    "random forest": make_pipeline(prep(), RandomForestClassifier(
+        400, min_samples_leaf=20, n_jobs=4, random_state=0)),
     "gradient boosting": make_pipeline(prep(), HistGradientBoostingClassifier(
         learning_rate=0.05, max_iter=80, max_leaf_nodes=6, min_samples_leaf=60, random_state=0)),
 }
@@ -1984,7 +2040,8 @@ y = valid[target]
 for name, m in models.items():
     p = m.fit(train[F], train[target]).predict_proba(valid[F])[:, 1]
     visit = top_per_month(valid.month, p)
-    print(f"{name:20s} caught {y[visit].sum():2d} of {y.sum()}   cost per month ${cost(y, visit) / 5:,.0f}")
+    print(f"{name:20s} caught {y[visit].sum():2d} of {y.sum()}   "
+          f"cost per month ${cost(y, visit) / 5:,.0f}")
 ```
 
 ```text
@@ -2012,7 +2069,8 @@ df, _ = make_pumps()
 F, target = NUM + CAT, "fails_next_30d"
 train = df[df.month <= "2024-05"]
 valid = df[(df.month >= "2024-07") & (df.month <= "2024-11")]
-model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(train[F], train[target])
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000))
+model.fit(train[F], train[target])
 p, y = model.predict_proba(valid[F])[:, 1], valid[target].to_numpy()
 
 order = np.argsort(p)
@@ -2035,9 +2093,11 @@ Now, how many pumps should the crew visit? Twenty was a habit. The numbers have 
 ```python
 for k in (0, 10, 20, 40, 80, 240):
     visit = top_per_month(valid.month, p, k)
-    print(f"visit {k:3d} a month: caught {y[visit].sum():2d}, cost per month ${cost(y, visit) / 5:,.0f}")
+    print(f"visit {k:3d} a month: caught {y[visit].sum():2d}, "
+          f"cost per month ${cost(y, visit) / 5:,.0f}")
 over = p > P_STAR
-print(f"visit everything above {P_STAR:.3f}: {over.sum() / 5:.0f} a month, caught {y[over].sum()}, cost per month ${cost(y, over) / 5:,.0f}")
+print(f"visit everything above {P_STAR:.3f}: {over.sum() / 5:.0f} a month, "
+      f"caught {y[over].sum()}, cost per month ${cost(y, over) / 5:,.0f}")
 ```
 
 ```text
@@ -2076,13 +2136,15 @@ from sklearn.pipeline import make_pipeline
 
 df, truth = make_pumps()
 F, target = NUM + CAT, "fails_next_30d"
-fit_on = df[df.month <= "2024-11"]                     # train + validation, now that choices are frozen
+fit_on = df[df.month <= "2024-11"]                     # train + validation; choices are frozen
 is_test = (df.month >= "2025-01").to_numpy()
 test, y = df[is_test], df[is_test][target].to_numpy()
-model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(fit_on[F], fit_on[target])
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000))
+model.fit(fit_on[F], fit_on[target])
 p = model.predict_proba(test[F])[:, 1]
 print(f"AUC {roc_auc_score(y, p):.3f}  average precision {average_precision_score(y, p):.3f}  "
-      f"base rate {y.mean():.3f}  Brier {brier_score_loss(y, p):.4f}  mean prediction {p.mean():.3f}")
+      f"base rate {y.mean():.3f}  Brier {brier_score_loss(y, p):.4f}  "
+      f"mean prediction {p.mean():.3f}")
 over = p > P_STAR                                      # the frozen plan
 def rule(col, k): return top_per_month(test.month, test[col].fillna(0), k)
 plans = {
@@ -2094,7 +2156,8 @@ plans = {
     f"model, everything over {P_STAR:.3f}": over,
 }
 for name, v in plans.items():
-    print(f"{name:32s} visits/month {v.sum() / 12:4.1f}  caught {y[v].sum():3d} of {y.sum()}  cost/month ${cost(y, v) / 12:,.0f}")
+    print(f"{name:32s} visits/month {v.sum() / 12:4.1f}  "
+          f"caught {y[v].sum():3d} of {y.sum()}  cost/month ${cost(y, v) / 12:,.0f}")
 per_month = np.bincount(test.month.dt.month, weights=over)[1:].astype(int)
 print("model's visits, January to December:", per_month.tolist())
 ```
@@ -2128,7 +2191,8 @@ def saving(plan, other, reps=2000):
         out.append((cost(y[r], other[r]) - cost(y[r], plan[r])) / 12)
     return np.mean(out), *np.percentile(out, [2.5, 97.5])
 for name in ("30 highest vibration", "30 longest since service"):
-    print("saving vs. {}: ${:,.0f} a month (95% interval ${:,.0f} to ${:,.0f})".format(name, *saving(over, plans[name])))
+    mean, lo, hi = saving(over, plans[name])
+    print(f"saving vs. {name}: ${mean:,.0f} a month (95% interval ${lo:,.0f} to ${hi:,.0f})")
 ```
 
 ```text
@@ -2144,7 +2208,8 @@ Now for the treat that only synthetic data allows. What would someone get who kn
 
 ```python
 q = truth[is_test]
-print(f"perfect knowledge of the true risk: AUC {roc_auc_score(y, q):.3f}, catches {y[q > P_STAR].sum()}, cost/month ${cost(y, q > P_STAR) / 12:,.0f}")
+print(f"perfect knowledge of the true risk: AUC {roc_auc_score(y, q):.3f}, "
+      f"catches {y[q > P_STAR].sum()}, cost/month ${cost(y, q > P_STAR) / 12:,.0f}")
 ```
 
 ```text
@@ -2158,7 +2223,8 @@ Perfect knowledge scores an AUC of only 0.857 and still misses 60 failures. The 
 ```python
 for col in ("pump_type", "supplier"):
     for g, r in test.groupby(col).indices.items():
-        print(f"{col:9s} {g:12s} rows {len(r):4d}  AUC {roc_auc_score(y[r], p[r]):.2f}  said {p[r].mean():.3f}  happened {y[r].mean():.3f}")
+        print(f"{col:9s} {g:12s} rows {len(r):4d}  AUC {roc_auc_score(y[r], p[r]):.2f}  "
+              f"said {p[r].mean():.3f}  happened {y[r].mean():.3f}")
 ```
 
 ```text
@@ -2179,7 +2245,8 @@ This story has a happy ending partly because the generator was built so that sen
 ```python
 weak, _ = make_pumps(signal=1.2)                       # same utility, noisier failures
 a, b = weak[weak.month <= "2024-11"], weak[weak.month >= "2025-01"]
-pw, yw = model.fit(a[F], a[target]).predict_proba(b[F])[:, 1], b[target].to_numpy()
+pw = model.fit(a[F], a[target]).predict_proba(b[F])[:, 1]
+yw = b[target].to_numpy()
 simple = top_per_month(b.month, b.vibration_mm_s.fillna(0), 30)
 print(f"weak signal: AUC {roc_auc_score(yw, pw):.3f}, model ${cost(yw, pw > P_STAR) / 12:,.0f}, "
       f"30 highest vibration ${cost(yw, simple) / 12:,.0f}, nobody ${cost(yw, yw < 0) / 12:,.0f}")
@@ -2238,7 +2305,8 @@ def psi(ref, new, bins=10):
 df, _ = make_pumps(months=54)                          # six extra months: 2026-01 to 2026-06
 F, target = NUM + CAT, "fails_next_30d"
 fit_on = df[df.month <= "2025-11"]
-model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(fit_on[F], fit_on[target])
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000))
+model.fit(fit_on[F], fit_on[target])
 
 live = df[df.month >= "2026-01"].copy()
 swapped = live.station.isin(["S02", "S05", "S07", "S11"]) & (live.month >= "2026-04")
@@ -2249,8 +2317,10 @@ live.loc[swapped, "vibration_mm_s"] /= 25.4            # new sensors report inch
 for month, d in live.groupby("month"):
     same = fit_on[fit_on.month.dt.month == month.month]          # the same month in earlier years
     drift = lambda col, ref: psi(ref[col].to_numpy(), d[col].to_numpy())
-    print(f"{month}  vibration {drift('vibration_mm_s', fit_on):.2f}  motor temp {drift('motor_temp_c', fit_on):.2f}"
-          f"  (vs. same month: {drift('motor_temp_c', same):.2f})  mean prediction {model.predict_proba(d[F])[:, 1].mean():.3f}")
+    print(f"{month}  vibration {drift('vibration_mm_s', fit_on):.2f}  "
+          f"motor temp {drift('motor_temp_c', fit_on):.2f}"
+          f"  (vs. same month: {drift('motor_temp_c', same):.2f})  "
+          f"mean prediction {model.predict_proba(d[F])[:, 1].mean():.3f}")
 ```
 
 ```text
@@ -2274,15 +2344,16 @@ A cheaper check would have caught it on day one, with no statistics at all:
 
 ```python
 q = live[live.month >= "2026-04"]
-broken = roc_auc_score(q[target], model.predict_proba(q[F])[:, 1])
+auc = lambda rows: roc_auc_score(rows[target], model.predict_proba(rows[F])[:, 1])
 fixed = q.copy()
 fixed.loc[swapped[q.index], "vibration_mm_s"] *= 25.4
-print(f"AUC April-June, wrong units: {broken:.3f}   units fixed: {roc_auc_score(q[target], model.predict_proba(fixed[F])[:, 1]):.3f}")
+print(f"AUC April-June, wrong units: {auc(q):.3f}   units fixed: {auc(fixed):.3f}")
 def check(d):
     bad = d.vibration_mm_s.dropna()
     bad = bad[(bad < 0.3) | (bad > 25)]
     return f"{len(bad)} readings outside 0.3-25 mm/s" if len(bad) else "ok"
-print("March:", check(live[live.month == "2026-03"]), "| April:", check(live[live.month == "2026-04"]))
+print("March:", check(live[live.month == "2026-03"]),
+      "| April:", check(live[live.month == "2026-04"]))
 ```
 
 ```text
@@ -2326,8 +2397,10 @@ class Net:
     """One hidden layer, ReLU, softmax output, cross-entropy loss."""
     def __init__(self, d_in, d_hidden, d_out, seed=0):
         rng = np.random.default_rng(seed)
-        self.p = {"W1": rng.normal(0, np.sqrt(2 / d_in), (d_in, d_hidden)), "b1": np.zeros(d_hidden),
-                  "W2": rng.normal(0, np.sqrt(1 / d_hidden), (d_hidden, d_out)), "b2": np.zeros(d_out)}
+        self.p = {"W1": rng.normal(0, np.sqrt(2 / d_in), (d_in, d_hidden)),
+                  "b1": np.zeros(d_hidden),
+                  "W2": rng.normal(0, np.sqrt(1 / d_hidden), (d_hidden, d_out)),
+                  "b2": np.zeros(d_out)}
 
     def forward(self, X):
         p = self.p
@@ -2409,7 +2482,8 @@ for epoch in range(1, 61):
             net.p[name] -= 0.2 * grad
     if epoch in (1, 5, 20, 60):
         acc = (net.forward(Xva).argmax(axis=1) == yva).mean()
-        print(f"epoch {epoch:2d}: train loss {net.loss(Xtr, ytr):.3f}  validation loss {net.loss(Xva, yva):.3f}  accuracy {acc:.3f}")
+        print(f"epoch {epoch:2d}: train loss {net.loss(Xtr, ytr):.3f}  "
+              f"validation loss {net.loss(Xva, yva):.3f}  accuracy {acc:.3f}")
 ```
 
 ```text
@@ -2473,7 +2547,8 @@ for epoch in range(200):
 model.load_state_dict(best_state)
 acc = lambda X, y: (model(T(X)).argmax(1) == Y(y)).float().mean().item()
 print(f"stopped after epoch {epoch + 1}, best validation loss {best:.3f}")
-print(f"parameters {sum(p.numel() for p in model.parameters())}, validation accuracy {acc(Xva, yva):.3f}")
+print(f"parameters {sum(p.numel() for p in model.parameters())}, "
+      f"validation accuracy {acc(Xva, yva):.3f}")
 ```
 
 ```text
@@ -2571,9 +2646,10 @@ def make(kind):
         return nn.Sequential(nn.Conv2d(1, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
                              nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
                              nn.Flatten(), nn.Dropout(0.3), nn.Linear(32 * 2 * 2, 10))
-    return nn.Sequential(nn.Flatten(), nn.Linear(64, 85), nn.ReLU(), nn.Dropout(0.3), nn.Linear(85, 10))
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 85), nn.ReLU(), nn.Dropout(0.3),
+                         nn.Linear(85, 10))
 
-def train(kind, seed, epochs=40, shift=False):
+def train(kind, seed, epochs=40):
     torch.manual_seed(seed)
     m = make(kind)
     opt = torch.optim.AdamW(m.parameters(), lr=3e-3, weight_decay=1e-2)
@@ -2593,7 +2669,8 @@ for kind in ("mlp", "cnn"):
     print(f"{kind}: {sum(p.numel() for p in ms[0].parameters())} parameters, "
           f"validation {score(T(Xva)):.3f}, shifted one pixel {score(nudge(Xva)):.3f}")
 svm = SVC().fit(Xtr, ytr)
-print(f"SVM: validation {svm.score(Xva, yva):.3f}, shifted one pixel {svm.score(nudge(Xva).reshape(-1, 64).numpy(), yva):.3f}")
+moved = nudge(Xva).reshape(-1, 64).numpy()
+print(f"SVM: validation {svm.score(Xva, yva):.3f}, shifted one pixel {svm.score(moved, yva):.3f}")
 ```
 
 ```text
@@ -2610,12 +2687,13 @@ That's better, but still a big drop, which is a sobering lesson about robustness
 cnn = train("cnn", 0)
 pred = cnn(T(Xte)).argmax(1).numpy()
 print(f"CNN test accuracy {(pred == yte).mean():.3f}: {(pred != yte).sum()} wrong of {len(yte)}")
-print("mistakes (truth -> guess):", [f"{t}->{g}" for t, g in zip(yte[pred != yte].tolist(), pred[pred != yte].tolist())])
+bad = pred != yte
+print("mistakes (truth -> guess):", *[f"{t}->{g}" for t, g in zip(yte[bad], pred[bad])])
 ```
 
 ```text
 CNN test accuracy 0.969: 11 wrong of 360
-mistakes (truth -> guess): ['8->1', '4->9', '3->7', '4->1', '9->3', '8->6', '6->1', '4->9', '2->1', '9->1', '8->1']
+mistakes (truth -> guess): 8->1 4->9 3->7 4->1 9->3 8->6 6->1 4->9 2->1 9->1 8->1
 ```
 
 The CNN's test score is 96.9%, with 11 wrong of 360, no better than the plain network's 97.2%. With 360 images, scores within about two points of each other are a tie. Always look at the actual mistakes. A 4 read as a 9 is forgivable. If your errors are all of one kind, you've found your next hour of work.
@@ -2647,12 +2725,15 @@ def fit(params, forward, x, y, epochs):
     opt = torch.optim.AdamW(params, lr=3e-3, weight_decay=1e-2)
     for _ in range(epochs):
         for b in torch.randperm(len(x)).split(32):
-            opt.zero_grad(); nn.functional.cross_entropy(forward(x[b]), y[b]).backward(); opt.step()
+            opt.zero_grad()
+            nn.functional.cross_entropy(forward(x[b]), y[b]).backward()
+            opt.step()
 
 torch.manual_seed(0)
-old, new = ytr < 7, ytr >= 7                             # learn 0-6 first; 7, 8, 9 are the "new" task
+old, new = ytr < 7, ytr >= 7                             # 7, 8, 9 are the "new" task
 features, head = body(), nn.Linear(128, 7)
-fit([*features.parameters(), *head.parameters()], lambda x: head(features(x)), T(Xtr[old]), torch.tensor(ytr[old]), 40)
+fit([*features.parameters(), *head.parameters()], lambda x: head(features(x)),
+    T(Xtr[old]), torch.tensor(ytr[old]), 40)
 
 xn, yn = T(Xtr[new]), torch.tensor(ytr[new] - 7)
 xv, yv = T(Xva[yva >= 7]), torch.tensor(yva[yva >= 7] - 7)
@@ -2660,21 +2741,24 @@ for shots in (2, 5, 20):
     frozen, scratch = [], []
     for seed in range(10):
         torch.manual_seed(seed)
-        pick = torch.cat([torch.nonzero(yn == c)[:, 0][torch.randperm(int((yn == c).sum()))[:shots]] for c in range(3)])
+        mix = torch.randperm(len(yn))
+        pick = torch.cat([mix[yn[mix] == c][:shots] for c in range(3)])      # a few of each digit
         with torch.no_grad():
             f_tr, f_va = features(xn[pick]), features(xv)          # frozen body = feature maker
-        h = nn.Linear(128, 3); fit(h.parameters(), h, f_tr, yn[pick], 200)
+        h = nn.Linear(128, 3)
+        fit(h.parameters(), h, f_tr, yn[pick], 200)
         frozen.append((h(f_va).argmax(1) == yv).float().mean().item())
         b, h2 = body(), nn.Linear(128, 3)
         fit([*b.parameters(), *h2.parameters()], lambda x: h2(b(x)), xn[pick], yn[pick], 200)
         scratch.append((h2(b(xv)).argmax(1) == yv).float().mean().item())
-    print(f"{shots:2d} examples per class: reuse the body {np.mean(frozen):.3f}   from scratch {np.mean(scratch):.3f}")
+    print(f"{shots:2d} examples per class: reuse the body {np.mean(frozen):.3f}   "
+          f"from scratch {np.mean(scratch):.3f}")
 ```
 
 ```text
- 2 examples per class: reuse the body 0.830   from scratch 0.829
- 5 examples per class: reuse the body 0.908   from scratch 0.904
-20 examples per class: reuse the body 0.978   from scratch 0.983
+ 2 examples per class: reuse the body 0.837   from scratch 0.874
+ 5 examples per class: reuse the body 0.903   from scratch 0.938
+20 examples per class: reuse the body 0.976   from scratch 0.978
 ```
 
 An honest result: a tie. On images this tiny, a small network learns three classes from scratch just as well, so borrowed knowledge adds nothing to accuracy. (The reused version only trained 387 numbers, though, against more than 5,000.) The advantage grows when the images are complicated and the pretraining was enormous. It's still a hypothesis to test each time, not a law.
@@ -2689,10 +2773,13 @@ with torch.no_grad():
     q = nn.functional.normalize(features(T(Xva)), dim=1)
 near = (q @ E.T).argmax(dim=1).numpy()                   # most similar training image, by cosine
 hit = ytr[near] == yva
-print(f"nearest neighbor shares the digit: {hit[yva < 7].mean():.3f} for 0-6, {hit[yva >= 7].mean():.3f} for the never-trained 7-9")
-raw = Xva / np.linalg.norm(Xva, axis=1, keepdims=True) @ (Xtr / np.linalg.norm(Xtr, axis=1, keepdims=True)).T
+print(f"nearest neighbor shares the digit: {hit[yva < 7].mean():.3f} for 0-6, "
+      f"{hit[yva >= 7].mean():.3f} for the never-trained 7-9")
+unit = lambda a: a / np.linalg.norm(a, axis=1, keepdims=True)
+raw = unit(Xva) @ unit(Xtr).T
 hit = ytr[raw.argmax(axis=1)] == yva
-print(f"the same test on raw pixels:       {hit[yva < 7].mean():.3f} for 0-6, {hit[yva >= 7].mean():.3f} for 7-9")
+print(f"the same test on raw pixels:       {hit[yva < 7].mean():.3f} for 0-6, "
+      f"{hit[yva >= 7].mean():.3f} for 7-9")
 ```
 
 ```text
@@ -2776,7 +2863,7 @@ The $\gamma$ (gamma) discounts the future, so sooner is better. Our maze is a 3-
 ```python
 import numpy as np
 SLIP, GOAL, PIT, SHAPE = 0.1, (0, 3), (1, 3), (3, 4)      # 3 rows, 4 columns
-MOVES = [(-1, 0), (1, 0), (0, -1), (0, 1)]; ARROW = "^v<>"
+MOVES = [(-1, 0), (1, 0), (0, -1), (0, 1)]; ARROW = "↑↓←→"
 rng = np.random.default_rng(0)
 
 def step(s, a):
@@ -2798,14 +2885,15 @@ for episode in range(5000):
         Q[s] += 0.1 * (target - Q[s])[a] * np.eye(4)[a]                         # nudge one entry
         s = s2
 for r in range(3):
-    print(" ".join("G" if (r, c) == GOAL else "X" if (r, c) == PIT else ARROW[Q[r, c].argmax()] for c in range(4)))
+    row = [ARROW[Q[r, c].argmax()] for c in range(4)]
+    print(*["G" if (r, c) == GOAL else "X" if (r, c) == PIT else row[c] for c in range(4)])
 print("value of the start square:", Q[2, 0].max().round(2))
 ```
 
 ```text
-> > > G
-^ ^ ^ X
-^ ^ ^ <
+→ → → G
+↑ ↑ ↑ X
+↑ ↑ ↑ ←
 value of the start square: 0.71
 ```
 
@@ -2833,14 +2921,15 @@ If you can use a model that's readable to begin with, do. Here's the pump model,
 import numpy as np
 from pumpdata import make_pumps
 from pumplib import NUM, CAT, prep
-from sklearn.inspection import partial_dependence, permutation_importance
+from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 
 df, _ = make_pumps()
 F, target = NUM + CAT, "fails_next_30d"
 fit_on, test = df[df.month <= "2024-11"], df[df.month >= "2025-01"]
-model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(fit_on[F], fit_on[target])
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000))
+model.fit(fit_on[F], fit_on[target])
 names, w = model[0].get_feature_names_out(), model[-1].coef_[0]
 for i in np.argsort(-abs(w))[:6]:
     print(f"{names[i]:32s} {w[i]:+.2f}   odds x {np.exp(w[i]):.2f}")
@@ -2865,8 +2954,10 @@ a = rng.normal(size=2000); twin = a + rng.normal(0, 0.05, 2000); junk = rng.norm
 X, y = np.column_stack([a, twin, junk]), (a + rng.normal(0, 0.5, 2000) > 0).astype(int)
 from sklearn.ensemble import RandomForestClassifier
 for cols, label in [([0, 2], "without the twin"), ([0, 1, 2], "with the twin   ")]:
-    m = RandomForestClassifier(200, min_samples_leaf=5, random_state=0, n_jobs=4).fit(X[:1000, cols], y[:1000])
-    print(label, permutation_importance(m, X[1000:, cols], y[1000:], random_state=0).importances_mean.round(3))
+    m = RandomForestClassifier(200, min_samples_leaf=5, random_state=0, n_jobs=4)
+    m.fit(X[:1000, cols], y[:1000])
+    imp = permutation_importance(m, X[1000:, cols], y[1000:], random_state=0)
+    print(label, imp.importances_mean.round(3))
 ```
 
 ```text
@@ -2883,7 +2974,8 @@ For a linear model you just read the terms. Each contribution is weight times va
 ```python
 row = test.iloc[[model.predict_proba(test[F])[:, 1].argmax()]]      # the riskiest row of 2025
 parts = model[0].transform(row)[0] * w
-print("pump", row.pump_id.item(), row.month.item(), "risk", model.predict_proba(row[F])[0, 1].round(2))
+print("pump", row.pump_id.item(), row.month.item(),
+      "risk", model.predict_proba(row[F])[0, 1].round(2))
 for i in np.argsort(-abs(parts))[:4]:
     print(f"   {names[i]:32s} {parts[i]:+.2f}")
 print("a pump with average readings:", round(1 / (1 + np.exp(-model[-1].intercept_[0])), 3))
@@ -2929,7 +3021,8 @@ y = rng.random(n) < p                                      # so p is perfectly c
 flag = p > 0.5
 for g, name in enumerate("AB"):
     m = group == g
-    print(f"group {name}: base rate {y[m].mean():.2f}  flagged {flag[m].mean():.2f}  precision {y[m & flag].mean():.2f}  "
+    print(f"group {name}: base rate {y[m].mean():.2f}  flagged {flag[m].mean():.2f}  "
+          f"precision {y[m & flag].mean():.2f}  "
           f"false positive rate {flag[m & ~y].mean():.2f}  recall {flag[m & y].mean():.2f}")
 ```
 
@@ -2980,7 +3073,7 @@ Choose batch unless someone needs the answer in seconds. The bug that haunts onl
 A model file without its context is a mystery meat. Save the pipeline, plus everything needed to understand and rebuild it, plus a few known answers so you can prove it loaded correctly:
 
 ```python
-import json, pathlib, platform, tempfile
+import json, pathlib, tempfile
 import joblib, sklearn
 from pumpdata import make_pumps
 from pumplib import NUM, CAT, prep
@@ -2989,18 +3082,21 @@ from sklearn.pipeline import make_pipeline
 
 df, _ = make_pumps()
 F, target = NUM + CAT, "fails_next_30d"
-model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(df[F], df[target])
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000))
+model.fit(df[F], df[target])
 folder = pathlib.Path(tempfile.mkdtemp())
 joblib.dump(model, folder / "pumps.joblib")
 sample = df[F].head(3)
 meta = {"trained_through": str(df.month.max()), "rows": len(df), "features": F, "threshold": 0.102,
-        "sklearn": sklearn.__version__, "check": model.predict_proba(sample)[:, 1].round(6).tolist()}
+        "sklearn": sklearn.__version__,
+        "check": model.predict_proba(sample)[:, 1].round(6).tolist()}
 (folder / "pumps.json").write_text(json.dumps(meta, indent=1))
 
 again = joblib.load(folder / "pumps.joblib")               # only ever load files you made or trust
 saved = json.loads((folder / "pumps.json").read_text())
 assert again.predict_proba(sample)[:, 1].round(6).tolist() == saved["check"]
-print("reloaded model gives the same answers;", saved["rows"], "rows through", saved["trained_through"])
+print("reloaded model gives the same answers;", saved["rows"],
+      "rows through", saved["trained_through"])
 ```
 
 ```text
@@ -3084,13 +3180,13 @@ It happens to everyone. Don't start by changing the model. Start by finding out 
 
 ```mermaid
 flowchart TD
-    A["It works in the notebook,<br/>not in real life"] --> B{"Same row in both places:<br/>same prediction?"}
+    B["1. Same row in both places: same prediction?"]
     B -- "no" --> C["Plumbing: features, units,<br/>versions, column order"]
-    B -- "yes" --> D{"Every feature known<br/>at prediction time?"}
+    B -- "yes" --> D["2. Every feature known at prediction time?"]
     D -- "no" --> E["Leakage: rebuild features<br/>as of that date"]
-    D -- "yes" --> F{"Do live inputs look<br/>like training inputs?"}
+    D -- "yes" --> F["3. Do live inputs look like training inputs?"]
     F -- "no" --> G["Drift, or the wrong<br/>training data"]
-    F -- "yes" --> H{"Is the metric what<br/>people care about?"}
+    F -- "yes" --> H["4. Is the metric what people care about?"]
     H -- "no" --> I["Reframe: metric,<br/>threshold, label"]
     H -- "yes" --> J["Overfit to validation,<br/>or bad luck: retest"]
 ```
@@ -3138,10 +3234,10 @@ You started this guide able to fit a model in three lines. Now you know what tho
 
 ```mermaid
 flowchart TD
-    A{"Can you write<br/>the rule?"} -- "yes" --> R["Write the rule"]
-    A -- "no" --> L{"Got labels?"}
+    A["Can you write the rule?"] -- "yes" --> R["Write the rule"]
+    A -- "no" --> L["Got labels?"]
     L -- "no" --> U["Clustering, PCA,<br/>anomaly checks"]
-    L -- "yes" --> T{"Table, or images,<br/>sound, text?"}
+    L -- "yes" --> T["Table, or images, sound, text?"]
     T -- "images, sound, text" --> P["Pretrained network,<br/>then a small head"]
     T -- "table" --> B["Dummy, sorted column,<br/>then linear or logistic"]
     B --> G["Gradient boosting,<br/>if it clearly wins"]

@@ -15,4 +15,5 @@ rules = {
     "20 highest vibration":       top_per_month(valid.month, valid.vibration_mm_s.fillna(0)),
 }
 for name, visit in rules.items():
-    print(f"{name:26s} caught {y[visit].sum():2d} of {y.sum()}   cost per month ${cost(y, visit) / 5:,.0f}")
+    print(f"{name:26s} caught {y[visit].sum():2d} of {y.sum()}   "
+          f"cost per month ${cost(y, visit) / 5:,.0f}")

@@ -28,7 +28,8 @@ X, y = make_moons(1000, noise=0.3, random_state=0)
 Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0)
 for name, m in [("tree, no limit ", DecisionTreeClassifier(random_state=0)),
                 ("tree, depth 4  ", DecisionTreeClassifier(max_depth=4, random_state=0)),
-                ("forest, 300    ", RandomForestClassifier(300, min_samples_leaf=5, oob_score=True, random_state=0))]:
+                ("forest, 300    ", RandomForestClassifier(
+                    300, min_samples_leaf=5, oob_score=True, random_state=0))]:
     m.fit(Xtr, ytr)
     print(name, f"train {m.score(Xtr, ytr):.3f}  test {m.score(Xte, yte):.3f}")
 print(f"forest's own out-of-bag estimate: {m.oob_score_:.3f}")

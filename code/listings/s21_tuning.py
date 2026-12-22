@@ -14,9 +14,10 @@ search = RandomizedSearchCV(
     n_iter=25, scoring="neg_log_loss", random_state=0,
     cv=StratifiedKFold(5, shuffle=True, random_state=0)).fit(Xtr, ytr)
 print({k: round(float(v), 3) for k, v in search.best_params_.items()})
-print("best CV log loss:", round(-search.best_score_, 3), " held-out log loss:", round(-search.score(Xte, yte), 3))
+print("best CV log loss:", round(-search.best_score_, 3),
+      " held-out log loss:", round(-search.score(Xte, yte), 3))
 # %%
 rng = np.random.default_rng(0)
 truth = rng.integers(0, 2, 200)
-scores = [(rng.integers(0, 2, 200) == truth).mean() for _ in range(500)]     # 500 coin-flip "models"
+scores = [(rng.integers(0, 2, 200) == truth).mean() for _ in range(500)]   # coin-flip "models"
 print(f"best of 500 random guessers: {max(scores):.3f}")

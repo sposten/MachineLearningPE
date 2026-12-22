@@ -8,5 +8,6 @@ y = rng.random(n) < p                                      # so p is perfectly c
 flag = p > 0.5
 for g, name in enumerate("AB"):
     m = group == g
-    print(f"group {name}: base rate {y[m].mean():.2f}  flagged {flag[m].mean():.2f}  precision {y[m & flag].mean():.2f}  "
+    print(f"group {name}: base rate {y[m].mean():.2f}  flagged {flag[m].mean():.2f}  "
+          f"precision {y[m & flag].mean():.2f}  "
           f"false positive rate {flag[m & ~y].mean():.2f}  recall {flag[m & y].mean():.2f}")

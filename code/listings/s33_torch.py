@@ -28,7 +28,8 @@ for epoch in range(200):
 model.load_state_dict(best_state)
 acc = lambda X, y: (model(T(X)).argmax(1) == Y(y)).float().mean().item()
 print(f"stopped after epoch {epoch + 1}, best validation loss {best:.3f}")
-print(f"parameters {sum(p.numel() for p in model.parameters())}, validation accuracy {acc(Xva, yva):.3f}")
+print(f"parameters {sum(p.numel() for p in model.parameters())}, "
+      f"validation accuracy {acc(Xva, yva):.3f}")
 # %%
 import contextlib, io
 with contextlib.redirect_stdout(io.StringIO()):           # Section 32's file prints as it runs

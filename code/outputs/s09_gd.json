@@ -1,5 +1,5 @@
 [
  "lr=0.001: w=2.09, b=0.663\nlr=0.05: w=1.97, b=1.09\nlr=0.09: w=-6.04e+26, b=-1.67e+26",
  "by formula: -36.28  by nudging: -36.28",
- "scaled,   200 steps:   MSE 391.4\nunscaled, 200 steps:   MSE 521.5   (3e-5 is about the largest stable rate)\nunscaled, 20000 steps: MSE 497.5"
+ "scaled,   200 steps:   MSE 391.4\nunscaled, 200 steps:   MSE 521.5\nunscaled, 20000 steps: MSE 497.5"
 ]

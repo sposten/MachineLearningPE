@@ -26,9 +26,10 @@ def make(kind):
         return nn.Sequential(nn.Conv2d(1, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
                              nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
                              nn.Flatten(), nn.Dropout(0.3), nn.Linear(32 * 2 * 2, 10))
-    return nn.Sequential(nn.Flatten(), nn.Linear(64, 85), nn.ReLU(), nn.Dropout(0.3), nn.Linear(85, 10))
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 85), nn.ReLU(), nn.Dropout(0.3),
+                         nn.Linear(85, 10))
 
-def train(kind, seed, epochs=40, shift=False):
+def train(kind, seed, epochs=40):
     torch.manual_seed(seed)
     m = make(kind)
     opt = torch.optim.AdamW(m.parameters(), lr=3e-3, weight_decay=1e-2)
@@ -48,9 +49,11 @@ for kind in ("mlp", "cnn"):
     print(f"{kind}: {sum(p.numel() for p in ms[0].parameters())} parameters, "
           f"validation {score(T(Xva)):.3f}, shifted one pixel {score(nudge(Xva)):.3f}")
 svm = SVC().fit(Xtr, ytr)
-print(f"SVM: validation {svm.score(Xva, yva):.3f}, shifted one pixel {svm.score(nudge(Xva).reshape(-1, 64).numpy(), yva):.3f}")
+moved = nudge(Xva).reshape(-1, 64).numpy()
+print(f"SVM: validation {svm.score(Xva, yva):.3f}, shifted one pixel {svm.score(moved, yva):.3f}")
 # %%
 cnn = train("cnn", 0)
 pred = cnn(T(Xte)).argmax(1).numpy()
 print(f"CNN test accuracy {(pred == yte).mean():.3f}: {(pred != yte).sum()} wrong of {len(yte)}")
-print("mistakes (truth -> guess):", [f"{t}->{g}" for t, g in zip(yte[pred != yte].tolist(), pred[pred != yte].tolist())])
+bad = pred != yte
+print("mistakes (truth -> guess):", *[f"{t}->{g}" for t, g in zip(yte[bad], pred[bad])])
