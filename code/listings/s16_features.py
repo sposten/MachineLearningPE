@@ -23,5 +23,6 @@ print(list(pipe[:-1].get_feature_names_out()))
 new = pd.DataFrame({"vibration": [np.nan], "age": [15], "maker": ["NeverSeen"]})
 print("new pump:", pipe.predict_proba(new)[0, 1].round(3))
 # %%
+import numpy as np
 month = np.array([1, 6, 12])
 print(np.column_stack([np.sin(2 * np.pi * month / 12), np.cos(2 * np.pi * month / 12)]).round(2))

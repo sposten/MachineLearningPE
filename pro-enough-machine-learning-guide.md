@@ -1056,6 +1056,7 @@ A model only sees the columns you give it. **Feature engineering** is turning ra
 **Time.** A month number says December (12) and January (1) are far apart. A sine and cosine pair puts them next to each other on a circle:
 
 ```python
+import numpy as np
 month = np.array([1, 6, 12])
 print(np.column_stack([np.sin(2 * np.pi * month / 12), np.cos(2 * np.pi * month / 12)]).round(2))
 ```
@@ -2305,3 +2306,824 @@ A **range check**: vibration must be between 0.3 and 25 mm/s. The damage had bee
 One subtle trap remains. Once the model works, it changes its own data. Visited pumps get fixed and *don't* fail, so next year's training data says that high-risk pumps are fine. This is a **feedback loop**. Record which pumps were visited and what was found, and consider visiting a few at random each month so there's always an unbiased sample.
 
 > **Try It Yourself (5 mins):** (a) Write a range check for `flow_ratio`, the actual flow divided by the rated flow. (b) After a successful year, failures fall by half. Name two very different explanations, and one piece of evidence that would tell them apart.
+
+## Part 5: Neural Networks, From NumPy to the Edge of Modern AI
+
+Everything so far needed *you* to supply good features. Neural networks learn their own, which is why they own images, sound and language, where nobody can say what the right columns would be. For ordinary tables they're usually more work than they're worth. We'll build one with nothing but NumPy first, because after that nothing in PyTorch looks like magic.
+
+### 32. A Neural Network From Scratch
+
+A **neuron** is a small logistic-regression-like unit: a weighted sum of inputs plus a bias, pushed through a bend. A **layer** is a row of neurons side by side. A **neural network** stacks layers, so each works with the outputs of the one before.
+
+The bend, or **activation function**, is essential. Stack two straight-line layers and you get... another straight line. The popular choice is **ReLU**: keep positive numbers, turn negatives into zero. It's almost insultingly simple, and enough of those little hinges can approximate very complicated shapes.
+
+Our network reads the 8-by-8 digits: 64 pixels in, 32 hidden neurons, 10 scores out. **Softmax** turns the 10 scores into probabilities, and **cross-entropy** charges $-\log(\text{probability given to the right digit})$. That's log loss again, for ten classes.
+
+```python
+import numpy as np
+
+class Net:
+    """One hidden layer, ReLU, softmax output, cross-entropy loss."""
+    def __init__(self, d_in, d_hidden, d_out, seed=0):
+        rng = np.random.default_rng(seed)
+        self.p = {"W1": rng.normal(0, np.sqrt(2 / d_in), (d_in, d_hidden)), "b1": np.zeros(d_hidden),
+                  "W2": rng.normal(0, np.sqrt(1 / d_hidden), (d_hidden, d_out)), "b2": np.zeros(d_out)}
+
+    def forward(self, X):
+        p = self.p
+        self.X = X
+        self.z = X @ p["W1"] + p["b1"]                 # weighted sums
+        self.h = np.maximum(self.z, 0)                 # ReLU: keep the positive part
+        s = self.h @ p["W2"] + p["b2"]                 # one score per class
+        e = np.exp(s - s.max(axis=1, keepdims=True))
+        self.prob = e / e.sum(axis=1, keepdims=True)   # softmax: scores to probabilities
+        return self.prob
+
+    def loss(self, X, y):
+        return -np.log(self.forward(X)[np.arange(len(y)), y]).mean()
+
+    def backward(self, y):
+        n = len(y)
+        ds = self.prob.copy()
+        ds[np.arange(n), y] -= 1                       # dLoss/dscores = prob - truth
+        ds /= n
+        dz = (ds @ self.p["W2"].T) * (self.z > 0)      # back through W2, then the ReLU
+        return {"W2": self.h.T @ ds, "b2": ds.sum(axis=0),
+                "W1": self.X.T @ dz, "b1": dz.sum(axis=0)}
+```
+
+#### Backprop in Plain Words
+
+`forward` computes the answer. `backward` assigns blame. **Backpropagation** is the chain rule from calculus, applied from the end to the start:
+
+1. At the output, the blame is *prediction minus truth*. That's the same friendly formula as in linear and logistic regression.
+2. Send it back through the last weights: a hidden neuron that contributed a lot gets a lot of blame.
+3. At each ReLU, blame passes only if the neuron was switched on.
+4. Each weight's gradient is *(what came in) × (blame going out)*.
+
+That's all of it. The matrix version does it for a whole batch at once.
+
+It's also easy to get subtly wrong, so nudge every parameter and compare, as in Section 9:
+
+```python
+rng = np.random.default_rng(1)
+X, y = rng.normal(size=(6, 4)), rng.integers(0, 3, 6)
+net = Net(4, 5, 3)
+net.loss(X, y)
+g = net.backward(y)
+worst = 0
+for name, W in net.p.items():
+    for i in np.ndindex(W.shape):
+        old, eps = W[i], 1e-5
+        W[i] = old + eps; up = net.loss(X, y)
+        W[i] = old - eps; down = net.loss(X, y)
+        W[i] = old
+        num = (up - down) / (2 * eps)
+        worst = max(worst, abs(num - g[name][i]) / max(1e-8, abs(num) + abs(g[name][i])))
+print(f"checked {sum(W.size for W in net.p.values())} gradients, worst relative error {worst:.1e}")
+```
+
+```text
+checked 43 gradients, worst relative error 4.7e-09
+```
+
+All 43 gradients agree to about eight digits. Never skip this when you write a backward pass yourself.
+
+#### Train It
+
+```python
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+X, y = load_digits(return_X_y=True)
+X = X / 16.0                                           # pixels run 0-16; scale to 0-1
+A, Xte, a, yte = train_test_split(X, y, test_size=360, random_state=0, stratify=y)
+Xtr, Xva, ytr, yva = train_test_split(A, a, test_size=300, random_state=0, stratify=a)
+
+net, rng = Net(64, 32, 10), np.random.default_rng(0)
+for epoch in range(1, 61):
+    order = rng.permutation(len(Xtr))
+    for i in range(0, len(Xtr), 32):                   # mini-batches of 32
+        batch = order[i:i + 32]
+        net.forward(Xtr[batch])
+        for name, grad in net.backward(ytr[batch]).items():
+            net.p[name] -= 0.2 * grad
+    if epoch in (1, 5, 20, 60):
+        acc = (net.forward(Xva).argmax(axis=1) == yva).mean()
+        print(f"epoch {epoch:2d}: train loss {net.loss(Xtr, ytr):.3f}  validation loss {net.loss(Xva, yva):.3f}  accuracy {acc:.3f}")
+```
+
+```text
+epoch  1: train loss 1.187  validation loss 1.193  accuracy 0.757
+epoch  5: train loss 0.231  validation loss 0.265  accuracy 0.930
+epoch 20: train loss 0.063  validation loss 0.163  accuracy 0.963
+epoch 60: train loss 0.018  validation loss 0.168  accuracy 0.973
+```
+
+The loop is mini-batch gradient descent, exactly as in Section 9. Watch the last two rows: from epoch 20 to 60, training loss keeps dropping, from 0.063 to 0.018, while validation loss has stopped improving (0.163, then 0.168). That's overfitting starting to knock. And the final exam, once:
+
+```python
+print("test accuracy:", (net.forward(Xte).argmax(axis=1) == yte).mean().round(3))
+```
+
+```text
+test accuracy: 0.972
+```
+
+97.2% on handwriting, from about 25 lines of arithmetic you can read in one sitting. Be honest about the comparison, though: the SVM and even k-NN did about as well in Section 13, on a slightly different split. This is a small, easy dataset. Networks pull ahead when the data is big and raw.
+
+#### Small Print That Matters
+
+- **Initialization:** start with small random weights. All zeros would make every neuron identical forever. The square roots in the code keep signals from exploding or fading.
+- **Depth:** more layers build features out of features: edges, then corners, then shapes.
+- **Universal approximation:** a wide enough network *can* represent nearly any smooth function. It doesn't say training will find it, or that you have enough data.
+
+> **Try It Yourself (6 mins):** (a) How many parameters does a 64-32-10 network have, counting biases? (b) One neuron has weights (2, −1), bias 0.5, ReLU. What does it output for inputs (1, 3) and (2, 1)? (c) For which of those would any gradient flow back?
+
+### 33. The Same Network in PyTorch
+
+Writing backward passes by hand gets old fast. **PyTorch** records the operations you do and works out all the gradients for you, a feature called **autograd**. It also runs on graphics cards (**GPUs**) without changing much code. The Building LLMs guide's §7 is a fuller tour of tensors and shapes. Here we want the training habits.
+
+```python
+import torch
+from torch import nn
+from digits_data import Xtr, Xva, Xte, ytr, yva, yte        # the same split as Section 32
+
+torch.manual_seed(0)
+T = lambda a: torch.tensor(a, dtype=torch.float32)
+Y = lambda a: torch.tensor(a)
+model = nn.Sequential(nn.Linear(64, 32), nn.ReLU(), nn.Linear(32, 10))
+opt = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-2)
+loss_fn = nn.CrossEntropyLoss()                          # wants raw scores, not probabilities
+
+best, best_state, wait = float("inf"), None, 0
+for epoch in range(200):
+    model.train()
+    for batch in torch.randperm(len(Xtr)).split(32):
+        opt.zero_grad()
+        loss_fn(model(T(Xtr[batch])), Y(ytr[batch])).backward()
+        opt.step()
+    model.eval()
+    with torch.no_grad():
+        v = loss_fn(model(T(Xva)), Y(yva)).item()
+    if v < best - 1e-4:
+        best, wait = v, 0
+        best_state = {k: t.clone() for k, t in model.state_dict().items()}
+    elif (wait := wait + 1) == 10:                        # ten epochs without progress: stop
+        break
+model.load_state_dict(best_state)
+acc = lambda X, y: (model(T(X)).argmax(1) == Y(y)).float().mean().item()
+print(f"stopped after epoch {epoch + 1}, best validation loss {best:.3f}")
+print(f"parameters {sum(p.numel() for p in model.parameters())}, validation accuracy {acc(Xva, yva):.3f}")
+```
+
+```text
+stopped after epoch 43, best validation loss 0.141
+parameters 2410, validation accuracy 0.963
+```
+
+The five-step rhythm inside the loop is the same in nearly every PyTorch program on Earth: zero the gradients, predict, compute the loss, go backward, step. Around it are three habits worth stealing:
+
+- **Early stopping with the best weights kept.** It ran until ten epochs passed with no improvement, then went back to the best version. No guessing the number of epochs.
+- **`model.train()` and `model.eval()`.** Some layers act differently while training. Forgetting `eval()` is a classic cause of oddly bad test scores.
+- **Raw scores into the loss.** `CrossEntropyLoss` applies softmax itself. If you do it too, training limps along without any error message.
+
+Is autograd really doing what we did by hand? Copy our weights into a PyTorch twin and compare gradients:
+
+```python
+import contextlib, io
+with contextlib.redirect_stdout(io.StringIO()):           # Section 32's file prints as it runs
+    from s32_numpy_net import Net
+net = Net(64, 32, 10, seed=5)
+twin = nn.Sequential(nn.Linear(64, 32), nn.ReLU(), nn.Linear(32, 10)).double()
+with torch.no_grad():
+    for layer, W, b in [(twin[0], "W1", "b1"), (twin[2], "W2", "b2")]:
+        layer.weight.copy_(torch.tensor(net.p[W].T)); layer.bias.copy_(torch.tensor(net.p[b]))
+net.loss(Xtr[:50], ytr[:50])
+loss_fn(twin(torch.tensor(Xtr[:50])), Y(ytr[:50])).backward()
+diff = abs(net.backward(ytr[:50])["W1"].T - twin[0].weight.grad.numpy()).max()
+print(f"largest gap between our gradient and PyTorch's: {diff:.1e}")
+```
+
+```text
+largest gap between our gradient and PyTorch's: 2.8e-17
+```
+
+Identical, down to the last bits a computer can hold. Now you know what `.backward()` does, because you wrote it.
+
+#### Dials You'll Actually Turn
+
+| Dial | Sensible start | If it's wrong |
+| :--- | :--- | :--- |
+| Learning rate | 1e-3 to 3e-3 with AdamW | Too high: loss jumps or becomes NaN. Too low: crawls. |
+| Batch size | 32 to 256 | Changing it a lot means revisiting the learning rate |
+| Width and depth | Small, then grow | Too small: can't even fit the training data |
+| Dropout | 0 to 0.5 | Randomly silences neurons in training; use it if you're overfitting |
+| Weight decay | 0.01 | Regularization from Section 11 under another name |
+
+> [!TIP]
+> **Overfit ten examples first.** Before the real training run, make the network memorize ten rows. If it can't reach nearly zero loss, you have a bug, and you've found it in five seconds rather than five hours.
+
+> **Try It Yourself (5 mins):** Your network's training loss is stuck at 2.303 on ten-class data. Where does that number come from, and what does it tell you? (Hint: $\ln 10$.)
+
+### 34. Convolutional Networks: Seeing With Small Windows
+
+Our network treated each pixel as an unrelated column. Shuffle all the pixels the same way in every image and it would learn just as well! That's a waste, since neighbors matter in pictures.
+
+A **convolution** slides a small grid of weights, a **kernel** or filter, over the image. At each spot it multiplies and adds. Here's one that responds to vertical edges, dark on the left and bright on the right:
+
+```python
+import numpy as np
+from digits_data import Xtr, Xva, Xte, ytr, yva, yte
+
+def conv2d(img, kernel):
+    k = kernel.shape[0]
+    out = np.zeros((img.shape[0] - k + 1, img.shape[1] - k + 1))
+    for r in range(out.shape[0]):
+        for c in range(out.shape[1]):
+            out[r, c] = (img[r:r + k, c:c + k] * kernel).sum()     # slide, multiply, add
+    return out
+
+img = np.zeros((5, 5)); img[:, 2:] = 1                    # dark left, bright right
+edge = np.array([[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]])
+print(conv2d(img, edge))
+```
+
+```text
+[[3. 3. 0.]
+ [3. 3. 0.]
+ [3. 3. 0.]]
+```
+
+It outputs 3 wherever its window touches the edge and 0 in the flat area. A **convolutional neural network** (CNN) *learns* its kernels, dozens of them, then stacks more layers that find patterns among the patterns. **Pooling** shrinks the image in between, keeping the strongest response in each little patch.
+
+The big idea is **weight sharing**: the same small detector is used everywhere. Fewer weights to learn, and a 7 looks like a 7 in any corner. Let's test that. We'll train a plain network and a CNN of about the same size, five times each, then slide every validation image one pixel to the right:
+
+```python
+import torch
+from torch import nn
+from sklearn.svm import SVC
+
+T = lambda a: torch.tensor(a, dtype=torch.float32).view(-1, 1, 8, 8)
+Y = torch.tensor
+
+def make(kind):
+    if kind == "cnn":
+        return nn.Sequential(nn.Conv2d(1, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                             nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                             nn.Flatten(), nn.Dropout(0.3), nn.Linear(32 * 2 * 2, 10))
+    return nn.Sequential(nn.Flatten(), nn.Linear(64, 85), nn.ReLU(), nn.Dropout(0.3), nn.Linear(85, 10))
+
+def train(kind, seed, epochs=40, shift=False):
+    torch.manual_seed(seed)
+    m = make(kind)
+    opt = torch.optim.AdamW(m.parameters(), lr=3e-3, weight_decay=1e-2)
+    x, y = T(Xtr), Y(ytr)
+    for _ in range(epochs):
+        m.train()
+        for b in torch.randperm(len(x)).split(32):
+            opt.zero_grad()
+            nn.functional.cross_entropy(m(x[b]), y[b]).backward()
+            opt.step()
+    return m.eval()
+
+nudge = lambda a: torch.roll(T(a), 1, dims=3)             # shift every image one pixel right
+for kind in ("mlp", "cnn"):
+    ms = [train(kind, s) for s in range(5)]
+    score = lambda x: np.mean([(m(x).argmax(1) == Y(yva)).float().mean().item() for m in ms])
+    print(f"{kind}: {sum(p.numel() for p in ms[0].parameters())} parameters, "
+          f"validation {score(T(Xva)):.3f}, shifted one pixel {score(nudge(Xva)):.3f}")
+svm = SVC().fit(Xtr, ytr)
+print(f"SVM: validation {svm.score(Xva, yva):.3f}, shifted one pixel {svm.score(nudge(Xva).reshape(-1, 64).numpy(), yva):.3f}")
+```
+
+```text
+mlp: 6385 parameters, validation 0.969, shifted one pixel 0.478
+cnn: 6090 parameters, validation 0.979, shifted one pixel 0.752
+SVM: validation 0.977, shifted one pixel 0.510
+```
+
+On the normal images, all three are within about a percentage point. Shift by *one pixel*, which you'd hardly notice, and the plain network and the SVM fall to about half. The CNN keeps 75%.
+
+That's better, but still a big drop, which is a sobering lesson about robustness. None of these models ever saw a shifted digit. The standard cure is **data augmentation**: during training, show randomly shifted, tilted and brightened copies. Only use changes that keep the label true. Flipping a cat gives you a cat, but flipping a "2" doesn't give you a 2.
+
+```python
+cnn = train("cnn", 0)
+pred = cnn(T(Xte)).argmax(1).numpy()
+print(f"CNN test accuracy {(pred == yte).mean():.3f}: {(pred != yte).sum()} wrong of {len(yte)}")
+print("mistakes (truth -> guess):", [f"{t}->{g}" for t, g in zip(yte[pred != yte].tolist(), pred[pred != yte].tolist())])
+```
+
+```text
+CNN test accuracy 0.969: 11 wrong of 360
+mistakes (truth -> guess): ['8->1', '4->9', '3->7', '4->1', '9->3', '8->6', '6->1', '4->9', '2->1', '9->1', '8->1']
+```
+
+The CNN's test score is 96.9%, with 11 wrong of 360, no better than the plain network's 97.2%. With 360 images, scores within about two points of each other are a tie. Always look at the actual mistakes. A 4 read as a 9 is forgivable. If your errors are all of one kind, you've found your next hour of work.
+
+> **Try It Yourself (5 mins):** (a) How many weights are in 16 filters of size 3×3 on a one-channel image, with one bias each? (b) How many would a fully connected layer need to go from 64 pixels to 16 maps of 64 values each? (c) Name one augmentation that's safe for street signs and one that isn't.
+
+### 35. Transfer Learning and Embeddings: Standing on Big Shoulders
+
+You'll rarely train a large network from zero. Someone with a warehouse of GPUs already did, and the early layers they learned, such as edges, textures and word patterns, are useful for your problem too. **Transfer learning** means starting from there:
+
+1. **Feature extraction:** freeze the pretrained body, train a small new **head** on your labels. Works with little data and runs on a laptop.
+2. **Fine-tuning:** also let the body adjust, with a small learning rate. Better when you have more data.
+
+For photos that means a pretrained network from `torchvision` or `timm`. For text it means an open language model from Hugging Face. Read the license and the model card before you build on one.
+
+Let's try it in miniature. Train a CNN on digits 0 to 6 only. Then ask it to learn 7, 8 and 9 from a handful of examples, reusing its body, versus starting over:
+
+```python
+import numpy as np, torch
+from torch import nn
+from digits_data import Xtr, Xva, Xte, ytr, yva, yte
+
+T = lambda a: torch.tensor(a, dtype=torch.float32).view(-1, 1, 8, 8)
+def body():
+    return nn.Sequential(nn.Conv2d(1, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                         nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten())
+
+def fit(params, forward, x, y, epochs):
+    opt = torch.optim.AdamW(params, lr=3e-3, weight_decay=1e-2)
+    for _ in range(epochs):
+        for b in torch.randperm(len(x)).split(32):
+            opt.zero_grad(); nn.functional.cross_entropy(forward(x[b]), y[b]).backward(); opt.step()
+
+torch.manual_seed(0)
+old, new = ytr < 7, ytr >= 7                             # learn 0-6 first; 7, 8, 9 are the "new" task
+features, head = body(), nn.Linear(128, 7)
+fit([*features.parameters(), *head.parameters()], lambda x: head(features(x)), T(Xtr[old]), torch.tensor(ytr[old]), 40)
+
+xn, yn = T(Xtr[new]), torch.tensor(ytr[new] - 7)
+xv, yv = T(Xva[yva >= 7]), torch.tensor(yva[yva >= 7] - 7)
+for shots in (2, 5, 20):
+    frozen, scratch = [], []
+    for seed in range(10):
+        torch.manual_seed(seed)
+        pick = torch.cat([torch.nonzero(yn == c)[:, 0][torch.randperm(int((yn == c).sum()))[:shots]] for c in range(3)])
+        with torch.no_grad():
+            f_tr, f_va = features(xn[pick]), features(xv)          # frozen body = feature maker
+        h = nn.Linear(128, 3); fit(h.parameters(), h, f_tr, yn[pick], 200)
+        frozen.append((h(f_va).argmax(1) == yv).float().mean().item())
+        b, h2 = body(), nn.Linear(128, 3)
+        fit([*b.parameters(), *h2.parameters()], lambda x: h2(b(x)), xn[pick], yn[pick], 200)
+        scratch.append((h2(b(xv)).argmax(1) == yv).float().mean().item())
+    print(f"{shots:2d} examples per class: reuse the body {np.mean(frozen):.3f}   from scratch {np.mean(scratch):.3f}")
+```
+
+```text
+ 2 examples per class: reuse the body 0.830   from scratch 0.829
+ 5 examples per class: reuse the body 0.908   from scratch 0.904
+20 examples per class: reuse the body 0.978   from scratch 0.983
+```
+
+An honest result: a tie. On images this tiny, a small network learns three classes from scratch just as well, so borrowed knowledge adds nothing to accuracy. (The reused version only trained 387 numbers, though, against more than 5,000.) The advantage grows when the images are complicated and the pretraining was enormous. It's still a hypothesis to test each time, not a law.
+
+#### Embeddings: Meaning as Coordinates
+
+Now something more striking. Throw away the head and look at what the body outputs for each image: 128 numbers. A vector like that is an **embedding**, a set of coordinates in which similar things land near each other. For each validation image, find the training image with the most similar embedding:
+
+```python
+with torch.no_grad():
+    E = nn.functional.normalize(features(T(Xtr)), dim=1)
+    q = nn.functional.normalize(features(T(Xva)), dim=1)
+near = (q @ E.T).argmax(dim=1).numpy()                   # most similar training image, by cosine
+hit = ytr[near] == yva
+print(f"nearest neighbor shares the digit: {hit[yva < 7].mean():.3f} for 0-6, {hit[yva >= 7].mean():.3f} for the never-trained 7-9")
+```
+
+```text
+nearest neighbor shares the digit: 0.986 for 0-6, 0.978 for the never-trained 7-9
+```
+
+For digits it never saw in training, the nearest neighbor is the same digit 97.8% of the time. The network was never told that 8s exist, yet it puts 8s next to each other. (These digits are easy enough that raw pixels also do well at this, as k-NN showed.)
+
+Embeddings are the quiet workhorse of modern AI. Search by meaning, "more like this," duplicate detection and the retrieval step that feeds documents to a chatbot are all the same recipe: turn everything into vectors with a good pretrained model, then find the nearest ones. It's k-NN from Section 13 with better coordinates. Similarity is usually measured with **cosine similarity**, the angle between vectors.
+
+> [!CAUTION]
+> **Embeddings absorb the habits of their training data,** including stereotypes and blind spots. Test them on *your* cases, in your language and for your users, before you trust them.
+
+> **Try It Yourself (4 mins):** (a) You have 300 labeled photos of leaf diseases. Which approach do you start with? (b) Compute the cosine similarity of (3, 4) and (4, 3), and of (3, 4) and (−4, 3).
+
+### 36. Attention: The Door to Building LLMs
+
+One more idea and you're standing at the entrance of modern AI. A convolution looks only at close neighbors. In language, the word that matters may be twenty words back. **Attention** lets every item look at every other item and decide which ones are relevant.
+
+You already know most of it. Think of k-NN, but soft. Rather than picking the 3 nearest neighbors, take a weighted average of *everyone*, with closer ones counting more:
+
+```python
+def rbf(q, k, width=1.0): return np.exp(-((q[:, None] - k) ** 2) / (2 * width**2))
+x, y = np.array([1.0, 2.0, 3.0, 6.0]), np.array([10.0, 12.0, 15.0, 30.0])
+s = rbf(np.array([2.5]), x)
+print("soft nearest neighbors at 2.5:", ((s / s.sum()) @ y).round(2))
+```
+
+```text
+soft nearest neighbors at 2.5: [12.97]
+```
+
+Attention is that, with learned similarity. Each item offers three vectors:
+
+- a **query**: what am I looking for?
+- a **key**: what do I have to offer?
+- a **value**: what do I hand over if you pick me?
+
+Compare a query with every key using a dot product, use softmax to turn the scores into weights that add up to 1, and average the values:
+
+$$\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{QK^{T}}{\sqrt{d}}\right)V$$
+
+```python
+import numpy as np
+
+def attention(Q, K, V):
+    scores = Q @ K.T / np.sqrt(K.shape[1])               # how well does each query match each key?
+    w = np.exp(scores - scores.max(axis=1, keepdims=True))
+    w /= w.sum(axis=1, keepdims=True)                    # turn scores into shares of attention
+    return w @ V, w
+
+keys   = np.array([[4.0, 0.0], [0.0, 4.0], [3.0, 0.5]])  # three items, two traits each
+values = np.array([[10.0], [20.0], [30.0]])
+out, w = attention(np.array([[2.0, 0.0]]), keys, values)
+print("weights:", w.round(3), " answer:", out.round(2))
+```
+
+```text
+weights: [[0.802 0.003 0.195]]  answer: [[13.93]]
+```
+
+The query matches the first key best, so 80% of the answer comes from the first value, almost 20% from the third, and nearly nothing from the second. In a real network, $Q$, $K$ and $V$ come from the same words through learned weight matrices, and training discovers which words should listen to which.
+
+A **transformer** stacks this: attention to gather information, then a small network like the one in Section 32 to think it over, repeated dozens of times. Train it to predict the next token over an enormous pile of text and you have a **large language model**. The loss is cross-entropy. The gradients come from backprop. The optimizer is a cousin of the loop you wrote. The scale is astonishing, but the parts are the ones you've already built.
+
+*The "Pro Enough" Guide to Building LLMs* starts from here: tokenizers, multi-head attention, and a small GPT you train yourself (§12 is self-attention in full).
+
+> **Try It Yourself (4 mins):** Three keys give raw scores of 2, 1 and 0 for a query. (a) Compute the softmax weights. (b) With values 10, 20 and 30, what's the output? (c) If all three scores were equal, what would attention do?
+
+### 37. Reinforcement Learning in One Small Maze
+
+Supervised learning has an answer key. **Reinforcement learning** (RL) has only consequences. An **agent** observes a **state**, takes an **action**, and gets a **reward**. It wants the most reward over time, and so it must learn which early moves pay off later.
+
+One classic method is **Q-learning**. Keep a table: for each state and action, how good is it in the long run? After each step, nudge the entry toward *the reward I just got, plus the best I think I can do from here*:
+
+$$Q(s,a) \leftarrow Q(s,a) + \eta\left[r + \gamma \max_{a'} Q(s',a') - Q(s,a)\right]$$
+
+The $\gamma$ (gamma) discounts the future, so sooner is better. Our maze is a 3-by-4 grid. G is worth +1, the pit X costs −1, every step costs 0.02, and 10% of the time the floor is slippery and you move at random:
+
+```python
+import numpy as np
+SLIP, GOAL, PIT, SHAPE = 0.1, (0, 3), (1, 3), (3, 4)      # 3 rows, 4 columns
+MOVES = [(-1, 0), (1, 0), (0, -1), (0, 1)]; ARROW = "^v<>"
+rng = np.random.default_rng(0)
+
+def step(s, a):
+    if rng.random() < SLIP:
+        a = rng.integers(4)                               # the floor is slippery
+    r, c = s[0] + MOVES[a][0], s[1] + MOVES[a][1]
+    s2 = (r, c) if 0 <= r < 3 and 0 <= c < 4 else s       # walls: stay put
+    if s2 == GOAL: return s2, 1.0, True
+    if s2 == PIT:  return s2, -1.0, True
+    return s2, -0.02, False                               # every step costs a little
+
+Q = np.zeros(SHAPE + (4,))
+for episode in range(5000):
+    s, done = (2, 0), False
+    while not done:
+        a = rng.integers(4) if rng.random() < 0.1 else int(Q[s].argmax())      # explore a little
+        s2, reward, done = step(s, a)
+        target = reward + (0 if done else 0.95 * Q[s2].max())
+        Q[s] += 0.1 * (target - Q[s])[a] * np.eye(4)[a]                         # nudge one entry
+        s = s2
+for r in range(3):
+    print(" ".join("G" if (r, c) == GOAL else "X" if (r, c) == PIT else ARROW[Q[r, c].argmax()] for c in range(4)))
+print("value of the start square:", Q[2, 0].max().round(2))
+```
+
+```text
+> > > G
+^ ^ ^ X
+^ ^ ^ <
+value of the start square: 0.71
+```
+
+Nobody told it the map. After 5,000 tries, each arrow is the best move it found. Look at the bottom right corner, just below the pit: it learned to walk *away* rather than up. Look, too, at the 10% random moves in the code. That's **exploration**: without trying things that look bad, it would never discover anything better. Balancing it with **exploitation**, doing what already works, is RL's permanent dilemma.
+
+Swap the table for a neural network and you get deep RL, which has mastered board games and video games and helps to control robots. A relative of these ideas helps shape chatbots after pretraining, with rewards from human preferences or checkable answers.
+
+Be warned that RL is hungry (often millions of tries), touchy to tune, and gifted at cheating. If the reward has a loophole, the agent finds it. A cleaning robot paid per piece of trash collected may learn to tip over the bin. This is called **reward hacking**, and it's the proxy problem from Section 4 with a motor attached. If you have labeled examples or a good simulator plus a classic planner, try those first. (*The "Pro Enough" Guide to Robotics & Control Systems* covers the planners.)
+
+> **Try It Yourself (5 mins):** (a) $Q(s,a) = 0.5$, reward −0.02, best next value 0.8, $\gamma = 0.95$, rate 0.1. What's the new $Q$? (b) A delivery app rewards drivers only for speed. Describe the reward hack, and a better reward.
+
+## Part 6: The Real World
+
+A model is a small part of a system that touches people, money and Monday mornings. This part is about everything around the model.
+
+### 38. Explaining a Model: What Did It Look At?
+
+People will ask "why?" Sometimes it's the law, often it's trust, and very often it's how you find a bug, as in Section 27. There are two levels of question.
+
+#### Why Does the Model Work This Way Overall?
+
+If you can use a model that's readable to begin with, do. Here's the pump model, strongest weights first. The inputs were standardized, so each weight is per one standard deviation:
+
+```python
+import numpy as np
+from pumpdata import make_pumps
+from pumplib import NUM, CAT, prep
+from sklearn.inspection import partial_dependence, permutation_importance
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+df, _ = make_pumps()
+F, target = NUM + CAT, "fails_next_30d"
+fit_on, test = df[df.month <= "2024-11"], df[df.month >= "2025-01"]
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(fit_on[F], fit_on[target])
+names, w = model[0].get_feature_names_out(), model[-1].coef_[0]
+for i in np.argsort(-abs(w))[:6]:
+    print(f"{names[i]:32s} {w[i]:+.2f}   odds x {np.exp(w[i]):.2f}")
+```
+
+```text
+num__flow_ratio                  -0.64   odds x 0.53
+num__service_hours_trailing90    -0.43   odds x 0.65
+num__months_since_service        +0.39   odds x 1.48
+num__vibration_mm_s              +0.33   odds x 1.39
+num__motor_temp_c                +0.28   odds x 1.33
+num__age_years                   +0.27   odds x 1.31
+```
+
+Lower flow means more risk (the weight is negative), and so do more months since service, more vibration and more heat. Sensible. A mechanic can nod at this list, and a mechanic frowning at it would be worth even more.
+
+For models that can't be read, use **permutation importance** (shuffle a column, measure the damage; do it on held-out data) or **partial dependence** (sweep one input, watch the average prediction). Permutation importance has a famous blind spot:
+
+```python
+rng = np.random.default_rng(0)
+a = rng.normal(size=2000); twin = a + rng.normal(0, 0.05, 2000); junk = rng.normal(size=2000)
+X, y = np.column_stack([a, twin, junk]), (a + rng.normal(0, 0.5, 2000) > 0).astype(int)
+from sklearn.ensemble import RandomForestClassifier
+for cols, label in [([0, 2], "without the twin"), ([0, 1, 2], "with the twin   ")]:
+    m = RandomForestClassifier(200, min_samples_leaf=5, random_state=0, n_jobs=4).fit(X[:1000, cols], y[:1000])
+    print(label, permutation_importance(m, X[1000:, cols], y[1000:], random_state=0).importances_mean.round(3))
+```
+
+```text
+without the twin [0.343 0.001]
+with the twin    [0.108 0.182 0.001]
+```
+
+Give the model an identical twin of an important column, and the credit gets split. The original's importance falls from 0.34 to 0.11, though it's no less informative. When columns are correlated, judge them as a group.
+
+#### Why Did It Say That About This One?
+
+For a linear model you just read the terms. Each contribution is weight times value, on the log-odds scale:
+
+```python
+row = test.iloc[[model.predict_proba(test[F])[:, 1].argmax()]]      # the riskiest row of 2025
+parts = model[0].transform(row)[0] * w
+print("pump", row.pump_id.item(), row.month.item(), "risk", model.predict_proba(row[F])[0, 1].round(2))
+for i in np.argsort(-abs(parts))[:4]:
+    print(f"   {names[i]:32s} {parts[i]:+.2f}")
+print("a pump with average readings:", round(1 / (1 + np.exp(-model[-1].intercept_[0])), 3))
+```
+
+```text
+pump P110 2025-05 risk 0.62
+   num__flow_ratio                  +2.38
+   num__vibration_mm_s              +0.70
+   num__months_since_service        +0.60
+   num__motor_temp_c                +0.50
+a pump with average readings: 0.018
+```
+
+Pump P110 is at 62% mainly because its flow is far below its rating. That's something a person can go and check. Jordan's monthly email includes the top reasons for each pump, and it's the part the crew actually reads.
+
+For complex models, **SHAP** values split a prediction fairly among the inputs, using an idea from game theory. It's widely used and worth learning.
+
+> [!WARNING]
+> **Explanations describe the model, not the world.** "Low flow raises the predicted risk" doesn't mean that raising the flow prevents failures. A model of umbrellas predicts rain. For cause and effect you need an experiment or careful causal reasoning; see the Statistics guide's §25.
+
+One more well-known story makes the point. Rich Caruana and colleagues described a pneumonia model that learned patients with asthma were at *lower* risk of dying. The pattern was in the data because the hospital treated asthma patients more aggressively, and it worked. Used for triage, the model might have sent the most vulnerable people home. They found it because the model was readable.
+
+> **Try It Yourself (4 mins):** (a) A weight of −0.64 per standard deviation of flow: what happens to the odds when flow is *two* standard deviations below average? (b) Your loan model's top feature is ZIP code. Give one innocent and one worrying explanation.
+
+### 39. Fairness, Privacy, Consent and the Law
+
+When rows are people, a model's mistakes land on somebody. This section is an outline in general terms. It isn't legal advice, and the law is changing quickly.
+
+#### How Unfairness Gets In
+
+Rarely through malice. It arrives through **history** (past decisions were biased and the model copies them), **representation** (few examples of some group), **measurement** (the label is a slanted proxy, like cost for need in Section 4), and **use** (built for one purpose, applied to another). Deleting the sensitive column doesn't fix it, since other columns stand in for it. You usually need that column in order to *check*.
+
+So check results by group, like the table in Section 30. And know that "fair" has several mathematical meanings that can't all be true at once. Here's a perfectly calibrated score, the same threshold for everyone, and two groups with different base rates:
+
+```python
+import numpy as np
+rng = np.random.default_rng(0)
+n = 100_000
+group = rng.integers(0, 2, n)                              # two groups, A = 0 and B = 1
+p = np.where(group == 0, rng.beta(2, 6, n), rng.beta(3, 4, n))        # different base rates
+y = rng.random(n) < p                                      # so p is perfectly calibrated
+flag = p > 0.5
+for g, name in enumerate("AB"):
+    m = group == g
+    print(f"group {name}: base rate {y[m].mean():.2f}  flagged {flag[m].mean():.2f}  precision {y[m & flag].mean():.2f}  "
+          f"false positive rate {flag[m & ~y].mean():.2f}  recall {flag[m & y].mean():.2f}")
+```
+
+```text
+group A: base rate 0.25  flagged 0.06  precision 0.57  false positive rate 0.04  recall 0.14
+group B: base rate 0.43  flagged 0.35  precision 0.62  false positive rate 0.23  recall 0.50
+```
+
+Among those flagged, precision is similar (0.57 and 0.62). But a person in group B who'd have been fine is wrongly flagged 23% of the time, against 4% in group A. Is that fair? Calibration says yes. Equal false alarm rates say no. Researchers proved in the 2010s that when base rates differ, you generally can't have both, short of perfect prediction. So somebody has to choose which kind of fairness fits the situation. It's a human decision, and it should be made openly, with the people affected in the room.
+
+Sometimes the right answer is not to build it.
+
+#### Privacy and Consent
+
+- Collect only what you need, and delete it on schedule.
+- Removing names isn't anonymity. A birth date, a ZIP code and a sex can single out a lot of people.
+- Models can memorize, and training examples have been extracted from large models. A model trained on private data should be treated as private.
+- Ask before you reuse data for a new purpose. *Could* and *may* are different verbs.
+- Worth knowing by name: **differential privacy** (add calibrated noise so no individual stands out) and **federated learning** (train where the data lives).
+
+#### The Law, as of December 2026
+
+| Where | What to know |
+| :--- | :--- |
+| **EU, GDPR** | You need a lawful basis for personal data. Article 22 limits decisions based *solely* on automated processing that seriously affect people. |
+| **EU, AI Act** | Risk-based rules. A 2026 amendment moved the main obligations for stand-alone high-risk systems (hiring, credit, education and others) to December 2, 2027, and for AI inside regulated products to August 2, 2028. |
+| **US, federal** | No single AI law. Existing laws on credit, housing, employment and consumer protection still apply. Under Regulation B, a lender that denies credit must give, or offer on request, the *specific* principal reasons. "The score was too low" doesn't count. |
+| **US, states** | A patchwork. Colorado replaced its 2024 AI act in May 2026 with a law on automated decisions that has key duties starting January 1, 2027, including notices, explanations and human review. |
+
+Rules in this table have moved more than once, some are being challenged in court, and yours may not be listed. Before you ship anything that affects someone's job, home, credit, health or freedom, talk to an actual lawyer.
+
+> **Try It Yourself (5 mins):** A gym wants to predict which members will quit and offer them discounts. List three possible harms or complaints, and one design choice that reduces each.
+
+### 40. Shipping, Monitoring and Reproducing
+
+#### Three Ways to Serve
+
+| Pattern | Good for | Watch out for |
+| :--- | :--- | :--- |
+| **Batch** (nightly or monthly job) | Lists, reports, most business problems | Stale answers |
+| **Online** (a web service) | Fraud checks, search, recommendations | Speed, uptime, features computed differently from training |
+| **On-device** (phone, sensor) | Privacy, no network | Model size, slow updates |
+
+Choose batch unless someone needs the answer in seconds. The bug that haunts online serving is **training-serving skew**: the training code computed "average of the last 30 days" one way and the live code does it another. Use the same function for both.
+
+#### Save the Whole Story
+
+A model file without its context is a mystery meat. Save the pipeline, plus everything needed to understand and rebuild it, plus a few known answers so you can prove it loaded correctly:
+
+```python
+import json, pathlib, platform, tempfile
+import joblib, sklearn
+from pumpdata import make_pumps
+from pumplib import NUM, CAT, prep
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+df, _ = make_pumps()
+F, target = NUM + CAT, "fails_next_30d"
+model = make_pipeline(prep(), LogisticRegression(alpha=10, max_iter=1000)).fit(df[F], df[target])
+folder = pathlib.Path(tempfile.mkdtemp())
+joblib.dump(model, folder / "pumps.joblib")
+sample = df[F].head(3)
+meta = {"trained_through": str(df.month.max()), "rows": len(df), "features": F, "threshold": 0.102,
+        "sklearn": sklearn.__version__, "check": model.predict_proba(sample)[:, 1].round(6).tolist()}
+(folder / "pumps.json").write_text(json.dumps(meta, indent=1))
+
+again = joblib.load(folder / "pumps.joblib")               # only ever load files you made or trust
+saved = json.loads((folder / "pumps.json").read_text())
+assert again.predict_proba(sample)[:, 1].round(6).tolist() == saved["check"]
+print("reloaded model gives the same answers;", saved["rows"], "rows through", saved["trained_through"])
+```
+
+```text
+reloaded model gives the same answers; 11520 rows through 2025-12
+```
+
+> [!WARNING]
+> **Never load a model file from someone you don't trust.** `pickle` and `joblib` files can run any code when opened. PyTorch's `torch.load` has defaulted to a safer weights-only mode since version 2.6, but keep it updated and stay careful. Safer formats include `safetensors` for network weights, `skops` for scikit-learn, and **ONNX** when you only need predictions.
+
+Also, scikit-learn doesn't support loading a model saved by a different version. Pin your versions and keep the training script, so you can rebuild instead of praying.
+
+#### Refuse Bad Input
+
+A model never says "that's weird." It cheerfully returns a number for nonsense. So put a guard at the door:
+
+```python
+def score(records):
+    missing = [f for f in F if f not in records.columns]
+    if missing:
+        raise ValueError(f"missing columns: {missing}")
+    bad = ~records.vibration_mm_s.dropna().between(0.3, 25)
+    if bad.any():
+        raise ValueError(f"{bad.sum()} vibration readings out of range: check units")
+    return again.predict_proba(records[F])[:, 1]
+print(score(df.tail(2)).round(3))
+try:
+    score(df.tail(2).assign(vibration_mm_s=0.12))
+except ValueError as e:
+    print("refused:", e)
+```
+
+```text
+[0.213 0.042]
+refused: 2 vibration readings out of range: check units
+```
+
+That little `raise` would have saved Cedar Hollow three months.
+
+#### Release Gently
+
+1. **Shadow mode:** run the new model silently beside the old way and compare. It catches leakage and skew before they can hurt anyone.
+2. **Small slice:** a few users or one station first.
+3. **Experiment:** if you can, randomize. The A/B testing chapter of the Statistics guide (§31) shows how.
+4. **A way back:** keep the old version one switch away, and know what happens if the model is simply off.
+
+Then watch four things: is the service up, do the inputs look right, do the predictions look right, and, when labels arrive, is it still correct? Change comes in two flavors. **Data drift** means the inputs changed, like new sensors or new customers. **Concept drift** means the *relationship* changed: the same inputs now lead to different outcomes. Retraining helps with both, on a schedule or on an alarm, and each new model must beat the current one on recent data before it replaces it.
+
+#### Reproducible Means Someone Else Can Do It
+
+Keep code in Git, data in dated snapshots, versions in a lock file (`uv.lock`), random seeds in the code, and one command that rebuilds everything. The usual someone else is you, in six months, with no memory of any of this. Exact bit-for-bit repeats across different hardware aren't always possible, especially on GPUs, but the conclusion should survive. If it changes with the seed, it wasn't a conclusion.
+
+> **Try It Yourself (4 mins):** (a) Data drift or concept drift: a new age group signs up; customers start returning a product because a rival got cheaper. (b) A new model scores better offline. Name two things to do before giving it all the traffic.
+
+### 41. Reading Papers (and Press Releases) Without Being Fooled
+
+You'll want to read the source sooner or later. Papers look forbidding, but there's a trick: nobody reads them front to back.
+
+1. **First pass, 5 minutes:** title, abstract, figures, conclusion. What's claimed? Do I care?
+2. **Second pass, 30 minutes:** the introduction and the experiments. What did they compare against, on what data, with what metric?
+3. **Third pass, only if it matters:** the method, with a pencil. Then the code, if there is any.
+
+#### Questions That Cut Through
+
+- **What's the baseline, and was it tuned as hard as the new thing?** This is the most common weakness, and it's rarely deliberate.
+- **How was the data split?** By person? By time? Could anything leak?
+- **How big is the improvement compared with the wobble?** Look for several seeds and error bars.
+- **What does the ablation say?** An **ablation** removes one piece at a time to show which one matters. Sometimes it's the boring one.
+- **Is the test like my situation?** A record on a public benchmark may mean little for your data.
+- **For big pretrained models: could the test have been in the training data?** That's called **contamination**, and it's hard to rule out.
+- **What did they say doesn't work?** A good limitations section is a sign of trustworthy authors.
+
+The press-release version is shorter. When you see "AI is 95% accurate," ask: *compared with what, on whom, and how rare is the thing?* You learned in Section 7 how to be 95% accurate while doing nothing at all.
+
+Where to find papers: arXiv (free, and mostly not yet peer-reviewed), and the proceedings of NeurIPS, ICML, ICLR and KDD. Survey papers are the kindest way into a new area.
+
+> **Try It Yourself (6 mins):** "Our new network detects a rare disease with 98% accuracy, beating a decision tree at 94%. We tested on a random 10% of 2,000 scans from 300 patients at one hospital." List four questions you'd ask.
+
+### 42. My Model Is Great in the Notebook and Useless in Real Life, Now What?
+
+It happens to everyone. Don't start by changing the model. Start by finding out which kind of wrong it is.
+
+```mermaid
+flowchart TD
+    A["It works in the notebook,<br/>not in real life"] --> B{"Same row in both places:<br/>same prediction?"}
+    B -- "no" --> C["Plumbing: features, units,<br/>versions, column order"]
+    B -- "yes" --> D{"Every feature known<br/>at prediction time?"}
+    D -- "no" --> E["Leakage: rebuild features<br/>as of that date"]
+    D -- "yes" --> F{"Do live inputs look<br/>like training inputs?"}
+    F -- "no" --> G["Drift, or the wrong<br/>training data"]
+    F -- "yes" --> H{"Is the metric what<br/>people care about?"}
+    H -- "no" --> I["Reframe: metric,<br/>threshold, label"]
+    H -- "yes" --> J["Overfit to validation,<br/>or bad luck: retest"]
+```
+
+*Figure 14. Work from the top. The boring causes are the common ones.*
+
+#### In Real Life
+
+| Symptom | Likely cause | What to do |
+| :--- | :--- | :--- |
+| Brilliant offline, poor live, from day one | Leakage, or training-serving skew | Log live features; compare them row by row with training features for the same date |
+| Good at first, slowly worse | Drift | Drift checks, retrain on recent data |
+| Good at first, suddenly worse | Something upstream changed | Range checks; ask who deployed what that day |
+| Good on average, awful for one group | Too few examples, or a proxy label | Results by group; collect more; maybe don't use it for them |
+| Ranking fine, decisions bad | Bad calibration or threshold | Reliability diagram, then redo the cost arithmetic |
+| Correct, and nobody uses it | Not trusted, or it answers the wrong question | Sit with the users for an hour. Bring snacks. |
+
+#### In the Notebook
+
+| Symptom | Likely cause | What to do |
+| :--- | :--- | :--- |
+| Too good to be true | It isn't true | Section 6. Check the top feature, duplicates and the split |
+| No better than the dummy | No signal, or a bug | Overfit ten rows; shuffle check; look at raw rows |
+| Training great, validation poor | Overfitting | Section 11 |
+| Scores jump around with the seed | Too little data | Repeated CV; report the spread; get more positives |
+| "Failed to converge" warning | Unscaled features | Standardize, then raise `max_iter` |
+| Loss is NaN | Learning rate too high, or bad input | Lower it by 10×; look for NaN and infinity in the data |
+| Loss stuck at $\ln(\text{classes})$ | Learning nothing | Learning rate, labels misaligned with rows, forgotten `step()` |
+| Different answer each run | Unset seeds, cells run out of order | Restart and run all |
+
+#### Two Tests Worth Ten Opinions
+
+- **The shuffle test.** Scramble the labels and retrain. The score should fall to chance. If it doesn't, your evaluation is broken.
+- **The single-row test.** Take one real case. Follow it by hand from the source system through every transformation to the final prediction. It's tedious and nearly unbeatable.
+
+And if it's honestly built, honestly tested, and still not good enough? Then you've learned that the signal isn't there. Ship the sorted spreadsheet, write a page about what you tried, and go find a better problem. That's not failure. That's the job done properly.
+
+You started this guide able to fit a model in three lines. Now you know what those three lines leave out: the question, the baseline, the leak, the cost, the calibration, and the Monday after launch. That's Pro Enough. Go predict something useful.
+
+> **Try It Yourself (10 mins):** Choose a prediction you'd like to make from data you're allowed to use. Write one page: the decision, the row and label, what's known at prediction time, the cost of each mistake, the baseline, the split and the metric. Don't write any code. If you can finish that page, you're ahead of a good share of the projects out there.
