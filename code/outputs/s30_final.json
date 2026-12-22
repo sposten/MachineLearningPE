@@ -1,0 +1,7 @@
+[
+ "AUC 0.811  average precision 0.223  base rate 0.050  Brier 0.0428  mean prediction 0.046\nvisit nobody                     visits/month  0.0  caught   0 of 144  cost/month $168,000\n20 highest vibration             visits/month 20.0  caught  36 of 144  cost/month $159,600\n30 highest vibration             visits/month 30.0  caught  46 of 144  cost/month $161,267\n30 longest since service         visits/month 30.0  caught  49 of 144  cost/month $159,067\nmodel's top 20                   visits/month 20.0  caught  50 of 144  cost/month $149,333\nmodel, everything over 0.102     visits/month 29.8  caught  75 of 144  cost/month $139,850\nmodel's visits, January to December: [10, 15, 18, 32, 33, 39, 42, 44, 38, 43, 29, 15]",
+ "saving vs. 30 highest vibration: $21,368 a month (95% interval $13,539 to $29,501)\nsaving vs. 30 longest since service: $19,026 a month (95% interval $9,997 to $27,950)",
+ "perfect knowledge of the true risk: AUC 0.857, catches 84, cost/month $135,125",
+ "pump_type booster      rows  984  AUC 0.77  said 0.044  happened 0.047\npump_type centrifugal  rows 1104  AUC 0.85  said 0.049  happened 0.045\npump_type submersible  rows  792  AUC 0.80  said 0.044  happened 0.061\nsupplier  Arden        rows 1224  AUC 0.81  said 0.049  happened 0.048\nsupplier  Brightwell   rows 1128  AUC 0.84  said 0.046  happened 0.046\nsupplier  Corvane      rows  528  AUC 0.77  said 0.040  happened 0.062",
+ "weak signal: AUC 0.689, model $141,742, 30 highest vibration $156,400, nobody $147,000"
+]

@@ -1,0 +1,3 @@
+[
+ "select first, then cross-validate: 0.91\nselect inside the pipeline:        0.47"
+]

@@ -1,0 +1,4 @@
+[
+ "                       AUC    AP     log loss\nlogistic regression  [0.847 0.224 0.144]\nrandom forest        [0.84  0.223 0.146]\ngradient boosting    [0.826 0.209 0.15 ]",
+ "logistic regression  caught 27 of 69   cost per month $163,680\nrandom forest        caught 29 of 69   cost per month $160,160\ngradient boosting    caught 31 of 69   cost per month $156,640"
+]

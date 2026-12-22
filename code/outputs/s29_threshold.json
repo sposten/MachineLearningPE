@@ -1,0 +1,4 @@
+[
+ "model said 0.002   really happened 0.000\nmodel said 0.008   really happened 0.013\nmodel said 0.021   really happened 0.021\nmodel said 0.052   really happened 0.054\nmodel said 0.211   really happened 0.200",
+ "visit   0 a month: caught  0, cost per month $193,200\nvisit  10 a month: caught 15, cost per month $175,800\nvisit  20 a month: caught 27, cost per month $163,680\nvisit  40 a month: caught 41, cost per month $157,040\nvisit  80 a month: caught 59, cost per month $161,360\nvisit 240 a month: caught 69, cost per month $287,760\nvisit everything above 0.102: 40 a month, caught 45, cost per month $150,180"
+]

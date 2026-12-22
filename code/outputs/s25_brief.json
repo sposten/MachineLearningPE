@@ -1,0 +1,6 @@
+[
+ "(11520, 13) | pumps: 240 | months: 2022-01 to 2025-12\npump_id                        P005\nmonth                       2024-07\nstation                         S06\npump_type               submersible\nsupplier                      Arden\nage_years                      14.1\nrun_hours                     436.0\nstarts_per_day                  5.5\nvibration_mm_s                 4.37\nmotor_temp_c                   61.8\nflow_ratio                    0.908\nmonths_since_service              4\nfails_next_30d                    0",
+ "failure rate: 0.045 | per month: 10.8\nmissing vibration by type:\npump_type\nbooster        0.030\ncentrifugal    0.031\nsubmersible    0.220\nfailure rate by supplier:\n             mean  size\nsupplier               \nArden       0.045  4896\nBrightwell  0.042  4512\nCorvane     0.050  2112",
+ "worth a visit when the chance of failure is above 0.102",
+ "train:  6960 rows, 278 failures\nvalid:  1200 rows,  69 failures\ntest:  2880 rows, 144 failures"
+]

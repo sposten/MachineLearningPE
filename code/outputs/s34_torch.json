@@ -1,0 +1,4 @@
+[
+ "stopped after epoch 43, best validation loss 0.141\nparameters 2410, validation accuracy 0.963",
+ "largest gap between our gradient and PyTorch's: 2.8e-17"
+]

@@ -1,0 +1,5 @@
+[
+ "AUC by counting pairs: 0.733  sklearn: 0.733\naverage precision: 0.722",
+ "positives 50.0%: ROC AUC 0.855   average precision 0.854\npositives  5.0%: ROC AUC 0.854   average precision 0.335\npositives  0.5%: ROC AUC 0.863   average precision 0.067",
+ "0.5 0.05"
+]

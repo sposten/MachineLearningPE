@@ -1,0 +1,4 @@
+[
+ "before: 0.500   split at 2.65 -> 0.200",
+ "tree, no limit  train 1.000  test 0.872\ntree, depth 4   train 0.918  test 0.872\nforest, 300     train 0.940  test 0.904\nforest's own out-of-bag estimate: 0.914"
+]

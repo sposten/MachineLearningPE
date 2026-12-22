@@ -1,0 +1,4 @@
+[
+ "first five components explain: [0.149 0.136 0.118 0.084 0.058]\ncomponents for 90% of the variance: 21 of 64\nsklearn agrees: True",
+ "perplexity 5: silhouette of 6 'clusters' in the picture 0.35, in the real data -0.00\nperplexity 30: silhouette of 6 'clusters' in the picture 0.34, in the real data 0.01"
+]

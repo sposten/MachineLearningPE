@@ -1,0 +1,5 @@
+[
+ "odd readings (-1 = anomaly): [ 1  1 -1]  flagged among normal: 5\nlargest z-score of each odd reading: [7.8 6.4 2.6]",
+ "unseen ratings: RMSE 0.25, guessing the average 1.84",
+ "last value             MAE 16.5\nsame month last year   MAE 5.1\ntrend + season         MAE 3.9"
+]

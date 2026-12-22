@@ -1,0 +1,5 @@
+[
+ "centers: [[4.8, 0.9], [-0.0, 0.2], [1.9, 5.0]]  match with truth: 0.941",
+ "2 inertia 1783  silhouette 0.442\n3 inertia 584  silhouette 0.616\n4 inertia 493  silhouette 0.49\n5 inertia 422  silhouette 0.43\n6 inertia 348  silhouette 0.396",
+ "moons, k-means: 0.27  DBSCAN: 1.0"
+]

@@ -1,0 +1,4 @@
+[
+ "  1 trees: training RMSE 0.423\n 10 trees: training RMSE 0.296\n 50 trees: training RMSE 0.180\n200 trees: training RMSE 0.147",
+ "linear regression  test RMSE 2.657\nrandom forest      test RMSE 1.708\nsklearn HistGB     test RMSE 1.224\nXGBoost            test RMSE 1.184\ntrees XGBoost kept: 547"
+]

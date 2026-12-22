@@ -1,0 +1,5 @@
+[
+ "degree  1: train 0.363  test 0.501\ndegree  3: train 0.136  test 0.270\ndegree  6: train 0.116  test 0.490\ndegree 12: train 0.110  test 0.910",
+ "degree 12, alpha 1e-06: train 0.116  test 0.368\ndegree 12, alpha 0.001: train 0.134  test 0.277\ndegree 12, alpha 0.1: train 0.163  test 0.291\ndegree 12, alpha 10: train 0.279  test 0.382\ndegree 12, alpha 1000: train 0.528  test 0.639",
+ "ridge: [ 2.73 -0.05 -0.08 -1.88  0.06 -0.11  0.05  0.01  0.03  0.09]\nlasso: [ 2.73 -0.   -0.   -1.86  0.   -0.    0.    0.    0.    0.  ]"
+]

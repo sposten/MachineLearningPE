@@ -1,0 +1,5 @@
+[
+ "num__flow_ratio                  -0.64   odds x 0.53\nnum__service_hours_trailing90    -0.43   odds x 0.65\nnum__months_since_service        +0.39   odds x 1.48\nnum__vibration_mm_s              +0.33   odds x 1.39\nnum__motor_temp_c                +0.28   odds x 1.33\nnum__age_years                   +0.27   odds x 1.31",
+ "pump P110 2025-05 risk 0.62\n   num__flow_ratio                  +2.38\n   num__vibration_mm_s              +0.70\n   num__months_since_service        +0.60\n   num__motor_temp_c                +0.50\na pump with average readings: 0.018",
+ "without the twin [0.343 0.001]\nwith the twin    [0.108 0.182 0.001]"
+]

@@ -1,0 +1,5 @@
+[
+ "naive Bayes              AUC 0.908  Brier 0.128  log loss 0.849\nnaive Bayes, calibrated  AUC 0.907  Brier 0.093  log loss 0.299\nalways say base rate     AUC 0.500  Brier 0.161  log loss 0.503",
+ "when it said >95%: average claim 0.995, actually happened 0.651",
+ "plain                  AUC 0.916  average claim 0.201  true rate 0.202\nclass_weight=balanced  AUC 0.916  average claim 0.336  true rate 0.202"
+]

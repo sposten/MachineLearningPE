@@ -1,0 +1,5 @@
+[
+ "",
+ "2026-01  vibration 0.05  motor temp 1.58  (vs. same month: 0.09)  mean prediction 0.036\n2026-02  vibration 0.01  motor temp 0.97  (vs. same month: 0.05)  mean prediction 0.036\n2026-03  vibration 0.03  motor temp 0.45  (vs. same month: 0.07)  mean prediction 0.039\n2026-04  vibration 0.45  motor temp 0.19  (vs. same month: 0.02)  mean prediction 0.043\n2026-05  vibration 0.51  motor temp 0.61  (vs. same month: 0.05)  mean prediction 0.052\n2026-06  vibration 0.46  motor temp 1.42  (vs. same month: 0.03)  mean prediction 0.050",
+ "AUC April-June, wrong units: 0.864   units fixed: 0.896\nMarch: ok | April: 65 readings outside 0.3-25 mm/s"
+]

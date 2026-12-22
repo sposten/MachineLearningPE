@@ -1,0 +1,6 @@
+[
+ "",
+ "checked 43 gradients, worst relative error 4.7e-09",
+ "epoch  1: train loss 1.187  validation loss 1.193  accuracy 0.757\nepoch  5: train loss 0.231  validation loss 0.265  accuracy 0.930\nepoch 20: train loss 0.063  validation loss 0.163  accuracy 0.963\nepoch 60: train loss 0.018  validation loss 0.168  accuracy 0.973",
+ "test accuracy: 0.972"
+]
