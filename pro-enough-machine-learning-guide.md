@@ -2761,7 +2761,7 @@ for shots in (2, 5, 20):
 20 examples per class: reuse the body 0.976   from scratch 0.978
 ```
 
-An honest result: a tie. On images this tiny, a small network learns three classes from scratch just as well, so borrowed knowledge adds nothing to accuracy. (The reused version only trained 387 numbers, though, against more than 5,000.) The advantage grows when the images are complicated and the pretraining was enormous. It's still a hypothesis to test each time, not a law.
+An honest result: borrowing didn't help. Starting from scratch was three to four points better with 2 or 5 examples per class, and the two tied at 20. (With a different random draw of examples, all three rows were ties, so don't read much into a gap that size.) On images this tiny, a small network learns three classes easily by itself, and the frozen body was trained on only seven digits. The reused version did train just 387 numbers, against more than 5,000. The advantage grows when the images are complicated and the pretraining was enormous. It's a hypothesis to test each time, not a law.
 
 #### Embeddings: Meaning as Coordinates
 
@@ -2803,7 +2803,10 @@ One more idea and you're standing at the entrance of modern AI. A convolution lo
 You already know most of it. Think of k-NN, but soft. Rather than picking the 3 nearest neighbors, take a weighted average of *everyone*, with closer ones counting more:
 
 ```python
-def rbf(q, k, width=1.0): return np.exp(-((q[:, None] - k) ** 2) / (2 * width**2))
+import numpy as np
+
+def rbf(q, k, width=1.0):
+    return np.exp(-((q[:, None] - k) ** 2) / (2 * width**2))
 x, y = np.array([1.0, 2.0, 3.0, 6.0]), np.array([10.0, 12.0, 15.0, 30.0])
 s = rbf(np.array([2.5]), x)
 print("soft nearest neighbors at 2.5:", ((s / s.sum()) @ y).round(2))
@@ -2824,8 +2827,6 @@ Compare a query with every key using a dot product, use softmax to turn the scor
 $$\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{QK^{T}}{\sqrt{d}}\right)V$$
 
 ```python
-import numpy as np
-
 def attention(Q, K, V):
     scores = Q @ K.T / np.sqrt(K.shape[1])               # how well does each query match each key?
     w = np.exp(scores - scores.max(axis=1, keepdims=True))
